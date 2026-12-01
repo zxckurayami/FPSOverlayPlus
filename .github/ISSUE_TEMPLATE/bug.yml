@@ -1,0 +1,39 @@
+name: Bug report / Ошибка
+description: Report a reproducible problem / Сообщить об ошибке
+title: '[Bug] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Russian reports are welcome. / Можно писать по-русски или по-английски.
+        Do not include Steam IDs, server addresses or private account details. / Не публикуйте Steam ID, адрес сервера или личные данные.
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version / Версия плагина
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows and Millennium versions / Версии Windows и Millennium
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game and display mode / Игра и режим экрана
+      description: Game name, renderer if known, windowed/borderless/fullscreen, resolution and DPI scale.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps and result / Действия и результат
+      description: What happened, what you expected, and how to reproduce it. / Что произошло, что ожидалось и как повторить.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Plugin status and logs / Статус и логи плагина
+      description: Copy the status in settings and relevant Millennium errors, removing personal data. / Статус из настроек и ошибки Millennium без личных данных.

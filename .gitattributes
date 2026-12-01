@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+*.dll binary
+*.zip binary
+*.star binary
+# Preserve exact upstream bytes checked by tools/vendor-fonts.mjs.
+assets/fonts/*-OFL.txt -text -whitespace
+assets/fonts/*-METADATA.pb -text -whitespace

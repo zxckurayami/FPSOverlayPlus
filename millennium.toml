@@ -1,0 +1,28 @@
+[plugin]
+id = "com.fps-overlay-plus"
+name = "FPS Overlay+"
+version = "0.1.0"
+author = "FPS Overlay+ contributors"
+description = "Customizable FPS and game ping overlay for Steam games."
+
+[assets]
+resources = ["assets/fps-native.dll", "assets/fonts/*.woff2", "assets/fonts/*-OFL.txt", "vendor/PresentMon/LICENSE.txt"]
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[frontend.globals]
+"react" = "window.SP_REACT"
+"react-dom" = "window.SP_REACTDOM"
+"react/jsx-runtime" = "window.SP_JSX_FACTORY"
+
+[compiler]
+output_path = "dist/fps-overlay-plus.star"
+
+[dev]
+auto_restart = false
+reload_steamui_when = "never"
