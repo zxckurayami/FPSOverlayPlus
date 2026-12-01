@@ -19,6 +19,8 @@
 - Отключение, скрытие и выгрузка освобождают измерения и подписки.
 - Native-библиотека загружается из путей с пробелами и Unicode; кэш различает содержимое сборок с одинаковым номером версии.
 
+- Исправлена сборка из чистого клона; сервер предпросмотра обновлён до Vite 7.3.8.
+
 Пинг зависит от поддержки игры; числовое значение в настоящем сетевом матче пока не проверено. Совместимость с каждым устройством и нулевая нагрузка не заявляются.
 
 ### English
@@ -35,5 +37,7 @@
 - Plugin menu anchored to its button; themed dropdowns with keyboard support.
 - Disabling, hiding or unloading stops measurements and releases subscriptions.
 - The native library loads from paths containing spaces and Unicode; the cache distinguishes binary contents even when the version number stays the same.
+
+- Fixed clean-checkout builds and updated the preview server to Vite 7.3.8.
 
 Ping depends on game support; a numeric value in a real online match has not yet been verified. Universal device compatibility and zero overhead are not claimed.
