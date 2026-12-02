@@ -25,4 +25,6 @@ try {
         $generatedProject -match '<RuntimeLibrary>MultiThreaded(?:Debug)?DLL</RuntimeLibrary>') {
         throw 'Native collector must use the static MSVC runtime (/MT)'
     }
+    node tools/catalog-assets.mjs --write
+    if ($LASTEXITCODE -ne 0) { throw 'Catalog asset preparation failed' }
 } finally { Pop-Location }

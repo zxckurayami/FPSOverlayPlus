@@ -7,3 +7,4 @@
 # Preserve exact upstream bytes checked by tools/vendor-fonts.mjs.
 assets/fonts/*-OFL.txt -text -whitespace
 assets/fonts/*-METADATA.pb -text -whitespace
+assets/PresentMon-LICENSE.txt -text -whitespace

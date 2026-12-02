@@ -6,7 +6,7 @@ author = "FPS Overlay+ contributors"
 description = "Customizable FPS and game ping overlay for Steam games."
 
 [assets]
-resources = ["assets/fps-native.dll", "assets/fonts/*.woff2", "assets/fonts/*-OFL.txt", "vendor/PresentMon/LICENSE.txt"]
+resources = ["assets/fps-native.dll", "assets/fonts/*.woff2", "assets/fonts/*-OFL.txt", "assets/PresentMon-LICENSE.txt"]
 
 [backend]
 entry = "backend/main.lua"

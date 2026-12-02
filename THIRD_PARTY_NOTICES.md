@@ -1,6 +1,6 @@
 # Third-party components
 
-PresentMon PresentData 2.3.0, commit `8170aab2b770556b0c4a190602c4448b0cda4a47`, copyright Intel Corporation, is used under the MIT license. The original license is downloaded unchanged to `vendor/PresentMon/LICENSE.txt` and included in the `.star` package.
+PresentMon PresentData 2.3.0, commit `8170aab2b770556b0c4a190602c4448b0cda4a47`, copyright Intel Corporation, is used under the MIT license. The original license is downloaded unchanged to `vendor/PresentMon/LICENSE.txt`; its identical copy at `assets/PresentMon-LICENSE.txt` is tracked and included in the `.star` package, including catalog builds without vendored sources.
 
 Source: https://github.com/GameTechDev/PresentMon/tree/8170aab2b770556b0c4a190602c4448b0cda4a47/PresentData
 

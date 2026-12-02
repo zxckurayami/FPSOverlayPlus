@@ -4,8 +4,8 @@ dist/
 .millennium/
 vendor/PresentMon/
 assets/*.dll
+!assets/fps-native.dll
 artifacts/
-frontend/settings/style.generated.ts
 .millennium/lsp/
 
 # Local research and machine-specific verification artifacts

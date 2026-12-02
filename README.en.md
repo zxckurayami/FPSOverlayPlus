@@ -90,6 +90,8 @@ py -3 tests/native-smoke.py
 
 The package is written to `dist/fps-overlay-plus.star`. The build downloads a pinned PresentMon revision and verifies its Git blob hashes. Font files and their licenses are included in the repository.
 
+Catalog builds use the DLL, its license and the stylesheet module tracked in Git. Integrity checks and submission limitations are documented in [docs/catalog-submission.md](docs/catalog-submission.md).
+
 To preview settings:
 
 ```powershell

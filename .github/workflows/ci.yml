@@ -34,6 +34,10 @@ jobs:
         run: npm ci
       - name: Verify bundled fonts
         run: node tools/vendor-fonts.mjs --check
+      - name: Verify tracked catalog inputs
+        run: |
+          node tools/catalog-assets.mjs --check
+          node tools/prepare-styles.mjs --check
       - name: Build native collector and plugin
         run: npm run build
       - name: Check TypeScript
@@ -50,3 +54,26 @@ jobs:
         run: npx --no-install playwright-core install chromium
       - name: Check both languages and HUD geometry
         run: node .github/scripts/browser-checks.mjs
+
+  catalog:
+    name: Catalog packing from source on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify tracked catalog inputs
+        run: |
+          node tools/catalog-assets.mjs --check
+          node tools/prepare-styles.mjs --check
+          node tools/vendor-fonts.mjs --check
+      - name: Install catalog compiler outside the source checkout
+        run: npm install --prefix "$RUNNER_TEMP/starlight" @steambrew/starlight@1.1.7
+      - name: Pack with the catalog command without project npm dependencies
+        run: |
+          "$RUNNER_TEMP/starlight/node_modules/.bin/starlight" pack -o dist --release --source-commit "$GITHUB_SHA"
+          "$RUNNER_TEMP/starlight/node_modules/.bin/starlight" verify dist/com.fps-overlay-plus.star
