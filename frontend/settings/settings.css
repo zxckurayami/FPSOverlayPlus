@@ -71,3 +71,8 @@
 .fps-settings .fps-range input[type=range]::-moz-range-thumb{transition:background-color var(--fps-motion-fast) var(--fps-motion-ease)}
 .fps-settings .fps-range input[type=range]:hover:not(:disabled)::-moz-range-thumb{background:#fff}
 @keyframes fps-select-appear{from{opacity:0}to{opacity:1}}
+
+/* Optional labels fold into their own inline box; metric values stay untouched. */
+.fps-label-part{display:inline-grid;grid-template-columns:0fr;vertical-align:baseline;opacity:0;transition:grid-template-columns 140ms ease-in-out,opacity 140ms ease-in-out}
+.fps-label-part[data-visible=true]{grid-template-columns:1fr;opacity:1}
+.fps-label-part>span{min-width:0;overflow:hidden;white-space:pre}

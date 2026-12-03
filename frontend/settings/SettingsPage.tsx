@@ -39,6 +39,9 @@ function Color({ label, value, disabled, onChange }: { label: string; value: str
   return <div className="fps-row"><label htmlFor={id}>{label}</label><div className="fps-color"><span>{value.toUpperCase()}</span><input id={id} type="color" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} /></div></div>;
 }
 function Group({ title, children }: { title?: string; children: ReactNode }) { return <section className="fps-group">{title && <h3>{title}</h3>}{children}</section>; }
+function LabelPart({ visible, part, children }: { visible: boolean; part: 'fps-unit' | 'ping-prefix' | 'ping-unit'; children: ReactNode }) {
+  return <span className="fps-label-part" data-label={part} data-visible={visible} aria-hidden={!visible}><span>{children}</span></span>;
+}
 
 export function SettingsPage({ controller }: { controller: SettingsController }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
@@ -166,7 +169,7 @@ export function SettingsPage({ controller }: { controller: SettingsController })
         </main>
         <aside className="fps-preview-column" aria-label={t('preview.label')}>
           <div className="fps-preview-heading"><h2>{t('preview.title')}</h2><span>{[s.showFps ? '144 FPS' : '', s.pingEnabled ? `42 ${t('common.ms')}` : ''].filter(Boolean).join(' · ')}</span></div>
-          <div className="fps-preview-screen"><div className="fps-preview-grid" aria-hidden="true" /><div className="fps-crosshair" aria-hidden="true" />{!s.hidden && (s.showFps || s.pingEnabled) && <span className="fps-preview-counter" style={previewStyle}>{s.showFps && <span className="fps-preview-fps" style={appearance(s) as CSSProperties}>144{s.showUnit ? ' FPS' : ''}</span>}{s.pingEnabled && <span className="fps-preview-ping" style={pingAppearance(s) as CSSProperties}>{s.pingShowLabel ? `${t('ping.label')} ` : ''}42{s.pingShowUnit ? ` ${t('common.ms')}` : ''}</span>}</span>}<span className="fps-preview-watermark">{t('preview.watermark')}</span></div>
+          <div className="fps-preview-screen"><div className="fps-preview-grid" aria-hidden="true" /><div className="fps-crosshair" aria-hidden="true" />{!s.hidden && (s.showFps || s.pingEnabled) && <span className="fps-preview-counter" style={previewStyle}>{s.showFps && <span className="fps-preview-fps" style={appearance(s) as CSSProperties}><span className="fps-preview-value" data-value="fps">144</span><LabelPart visible={s.showUnit} part="fps-unit">{' FPS'}</LabelPart></span>}{s.pingEnabled && <span className="fps-preview-ping" style={pingAppearance(s) as CSSProperties}><LabelPart visible={s.pingShowLabel} part="ping-prefix">{`${t('ping.label')} `}</LabelPart><span className="fps-preview-value" data-value="ping">42</span><LabelPart visible={s.pingShowUnit} part="ping-unit">{` ${t('common.ms')}`}</LabelPart></span>}</span>}<span className="fps-preview-watermark">{t('preview.watermark')}</span></div>
           <p className="fps-preview-note">{t('preview.note')}</p>
           <dl className="fps-preview-details"><div><dt>{t('preview.position')}</dt><dd>{t(cornerKeys[s.corner])}</dd></div><div><dt>{t('preview.refresh')}</dt><dd>{s.updateMs} {t('common.ms')}</dd></div><div><dt>{t('preview.background')}</dt><dd>{t(s.backgroundEnabled || s.highContrast ? 'common.on' : 'common.off')}</dd></div></dl>
         </aside>

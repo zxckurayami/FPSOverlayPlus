@@ -19,14 +19,20 @@ const { SteamHud } = await import(uri(hudSource));
 function createPopup(calls, {animated = false, reducedMotion = false} = {}) {
   const animations = [];
   class Element {
-    constructor(tag) { this.tagName = tag.toUpperCase(); this.style = {}; this.dataset = {}; this.children = []; this.attributes = {}; this.textContent = ''; }
+    constructor(tag) { this.tagName = tag.toUpperCase(); this.style = {}; this.dataset = {}; this.children = []; this.attributes = {}; this._textContent = ''; }
+    get textContent() {return this._textContent+this.children.map((child) => child.textContent).join('');}
+    set textContent(value) {this._textContent=String(value);this.children=[];}
+    get firstElementChild() {return this.children[0]??null;}
     setAttribute(name, value) { this.attributes[name] = value; }
-    replaceChildren(...children) { this.children = children; }
-    append(...children) { this.children.push(...children); }
-    appendChild(child) { this.children.push(child); return child; }
+    getAttribute(name) {return this.attributes[name]??null;}
+    hasAttribute(name) {return name in this.attributes;}
+    replaceChildren(...children) {this._textContent='';this.children=[];this.append(...children);}
+    append(...children) {for(const child of children){child.parentElement=this;this.children.push(child);}}
+    appendChild(child) {this.append(child);return child;}
+    remove() {if(this.parentElement)this.parentElement.children=this.parentElement.children.filter((child) => child!==this);this.parentElement=undefined;}
     getBoundingClientRect() { return { width: this.tagName === 'DIV' ? 240 : 120, height: 32, left: 0, top: 0, right: 240, bottom: 32 }; }
   }
-  const document = { title: '', documentElement: new Element('html'), body: new Element('body'), createElement: (tag) => new Element(tag) };
+  const document = { title: '', documentElement: new Element('html'), head:new Element('head'), body: new Element('body'), createElement: (tag) => new Element(tag) };
   const listeners = new Map();
   const popup = { closed: false, close() { this.closed = true; }, document, SteamClient: {
     Overlay: { SetWindowPinned(value) { calls.push(['pin', value]); }, SetWindowAlpha(value) { calls.push(['alpha', value]); } },
@@ -40,17 +46,19 @@ function createPopup(calls, {animated = false, reducedMotion = false} = {}) {
   popup.listeners = listeners;
   popup.animations = animations;
   popup.matchMedia = () => ({matches:reducedMotion});
-  popup.getComputedStyle = (element) => ({opacity:String(element.animatedOpacity ?? element.style.opacity ?? 1)});
+  popup.getComputedStyle = (element) => ({...element.style,gridTemplateColumns:element.animatedColumns??element.style.gridTemplateColumns,
+    opacity:String(element.animatedOpacity ?? element.style.opacity ?? 1)});
   if (animated) Element.prototype.animate = function(keyframes, options) {
     let resolve, reject;
     const element = this;
     const animation = {
       keyframes, options, element, cancelled:false,
       finished:new Promise((yes,no) => {resolve=yes;reject=no;}),
-      cancel() {this.cancelled=true;element.animatedOpacity=undefined;reject(new Error('Animation cancelled'));},
-      complete() {element.animatedOpacity=Number(keyframes.at(-1).opacity);resolve();},
+      cancel() {this.cancelled=true;element.animatedOpacity=undefined;element.animatedColumns=undefined;reject(new Error('Animation cancelled'));},
+      complete() {element.animatedOpacity=Number(keyframes.at(-1).opacity);element.animatedColumns=keyframes.at(-1).gridTemplateColumns;resolve();},
     };
     element.animatedOpacity=Number(keyframes[0].opacity);
+    element.animatedColumns=keyframes[0].gridTemplateColumns;
     animations.push(animation);return animation;
   };
   popup.addEventListener = (type, listener) => { let current = listeners.get(type); if (!current) listeners.set(type, current = new Set()); current.add(listener); };
@@ -61,6 +69,17 @@ function createPopup(calls, {animated = false, reducedMotion = false} = {}) {
 
 const overlay = { appID: 730, unPID: 456, nBrowserID: 42, eBrowserType: 0, nScreenWidth: 1440, nScreenHeight: 1080 };
 function metric(popup, name) { return popup.document.body.children[0].children.find((item) => item.dataset.metric === name || item.attributes['data-metric'] === name); }
+function descendant(element,attribute,value) {
+  if(element.attributes[attribute]===value) return element;
+  for(const child of element.children) {const found=descendant(child,attribute,value);if(found)return found;}
+}
+function label(popup,name) {return descendant(popup.document.body,'data-label',name);}
+function value(popup,name) {return descendant(popup.document.body,'data-value',name);}
+function visibleText(element) {
+  if(element.attributes['data-label']&&element.attributes['aria-hidden']==='true') return '';
+  return element._textContent+element.children.map(visibleText).join('');
+}
+const settle=async () => {for(let i=0;i<8;i++)await Promise.resolve();};
 
 test('HUD uses the overlay PID, required native call arguments, stays unfocused, and unpins on close', async () => {
   const calls = [];
@@ -78,9 +97,9 @@ test('HUD uses the overlay PID, required native call arguments, stays unfocused,
   assert.deepEqual(calls.filter((call) => call[0] === 'alpha'), [['alpha', 0], ['alpha', 1]]);
   assert.deepEqual(calls.find((call) => call[0] === 'move'), ['move', 1440 - defaults.offsetX - width, 1080 - defaults.offsetY - height, false]);
   hud.render(150, defaults);
-  assert.equal(metric(popup, 'fps').textContent, '150 FPS');
+  assert.equal(visibleText(metric(popup, 'fps')), '150 FPS');
   hud.apply(overlay, defaults);
-  assert.equal(metric(popup, 'fps').textContent, '150 FPS', 'Appearance changes preserve the last real sample');
+  assert.equal(visibleText(metric(popup, 'fps')), '150 FPS', 'Appearance changes preserve the last real sample');
   hud.close();
   await Promise.resolve();await Promise.resolve();
   assert.equal(popup.listeners.get('resize').size, 0, 'Closing removes persistent layout listeners');
@@ -163,14 +182,14 @@ test('FPS and game ping render independently in both languages and never resize 
     await hud.open(overlay, settings);
     const before = calls.filter((call) => call[0] === 'resize').length;
     hud.render(149.6, settings, 34.8);
-    assert.equal(metric(popup, 'fps').textContent, '150 FPS');
-    assert.equal(metric(popup, 'ping').textContent, language === 'ru' ? 'Пинг 35 мс' : 'Ping 35 ms');
+    assert.equal(visibleText(metric(popup, 'fps')), '150 FPS');
+    assert.equal(visibleText(metric(popup, 'ping')), language === 'ru' ? 'Пинг 35 мс' : 'Ping 35 ms');
     hud.render(null, settings, 40);
-    assert.equal(metric(popup, 'fps').textContent, '— FPS');
-    assert.equal(metric(popup, 'ping').textContent, language === 'ru' ? 'Пинг 40 мс' : 'Ping 40 ms');
+    assert.equal(visibleText(metric(popup, 'fps')), '— FPS');
+    assert.equal(visibleText(metric(popup, 'ping')), language === 'ru' ? 'Пинг 40 мс' : 'Ping 40 ms');
     hud.render(144, settings, null);
-    assert.equal(metric(popup, 'fps').textContent, '144 FPS');
-    assert.equal(metric(popup, 'ping').textContent, language === 'ru' ? 'Пинг — мс' : 'Ping — ms', 'Unavailable ping uses a dash, never a made-up numeric value');
+    assert.equal(visibleText(metric(popup, 'fps')), '144 FPS');
+    assert.equal(visibleText(metric(popup, 'ping')), language === 'ru' ? 'Пинг — мс' : 'Ping — ms', 'Unavailable ping uses a dash, never a made-up numeric value');
     assert.equal(calls.filter((call) => call[0] === 'resize').length, before);
     hud.close();
   }
@@ -185,7 +204,7 @@ test('HUD waits for the complete native window bridge and shows an explicit wait
   }, clearTimeout, open: () => popup };
   const hud = new SteamHud();
   await hud.open(overlay, defaults);
-  assert.equal(metric(popup, 'fps').textContent, '— FPS');
+  assert.equal(visibleText(metric(popup, 'fps')), '— FPS');
   assert.ok(calls.some((call) => call[0] === 'resize'));
   hud.close();
 });
@@ -221,12 +240,67 @@ test('Ping-only display and label/unit switches preserve user choices', async ()
   await hud.open(overlay, settings);
   hud.render(144, settings, 37.4);
   assert.equal(metric(popup, 'fps').style.display, 'none');
-  assert.equal(metric(popup, 'ping').textContent, '37');
+  assert.equal(visibleText(metric(popup, 'ping')), '37');
   hud.apply(overlay, settings);
   assert.equal(metric(popup, 'fps').style.display, 'none');
-  assert.equal(metric(popup, 'ping').textContent, '37');
+  assert.equal(visibleText(metric(popup, 'ping')), '37');
   hud.apply(overlay, { ...settings, pingEnabled: false });
   hud.render(144, { ...settings, pingEnabled: false }, 37);
   assert.equal(metric(popup, 'ping').style.display, 'none');
   hud.close();
+});
+
+test('label toggles retain independent numeric nodes and reserve native geometry in both languages and layouts', async () => {
+  for(const language of ['en','ru']) for(const pingLayout of ['above','below','inline']) {
+    const calls=[],popup=createPopup(calls);
+    globalThis.window={setTimeout,clearTimeout,open:() => popup};
+    const hud=new SteamHud();
+    let settings={...defaults,language,pingLayout,pingEnabled:true,showUnit:true,pingShowLabel:true,pingShowUnit:true};
+    try {
+      await hud.open(overlay,settings);hud.render(144,settings,25);
+      const fpsValue=value(popup,'fps'),pingValue=value(popup,'ping');
+      const nativeBefore=calls.length;
+      assert.equal(label(popup,'ping-prefix').textContent,language==='ru'?'Пинг ':'Ping ');
+      assert.equal(label(popup,'ping-unit').textContent,language==='ru'?' мс':' ms');
+      for(const [flag,name] of [['showUnit','fps-unit'],['pingShowLabel','ping-prefix'],['pingShowUnit','ping-unit']]) {
+        const part=label(popup,name),otherLabels=['fps-unit','ping-prefix','ping-unit'].filter((other) => other!==name);
+        settings={...settings,[flag]:false};hud.apply(overlay,settings);
+        assert.equal(part.getAttribute('aria-hidden'),'true');
+        assert.equal(part.style.gridTemplateColumns,'0fr');assert.equal(part.style.opacity,'0');
+        assert.match(part.style.transition,/grid-template-columns/);assert.match(part.style.transition,/opacity/);
+        for(const other of otherLabels) assert.equal(label(popup,other).getAttribute('aria-hidden'),'false');
+        const animations=popup.animations.length;
+        for(let sample=0;sample<20;sample++) hud.render(145+sample,settings,26+sample);
+        assert.equal(value(popup,'fps'),fpsValue);assert.equal(value(popup,'ping'),pingValue);
+        assert.equal(fpsValue.textContent,'164');assert.equal(pingValue.textContent,'45');
+        assert.equal(popup.animations.length,animations,'Live numeric updates cannot start label or counter animations');
+        settings={...settings,[flag]:true};hud.apply(overlay,settings);
+        assert.equal(part.getAttribute('aria-hidden'),'false');
+        assert.equal(part.style.gridTemplateColumns,'1fr');assert.equal(part.style.opacity,'1');
+        assert.equal(calls.length,nativeBefore,'Label toggles and sample updates must not resize, move, pin or change native alpha');
+      }
+    } finally {hud.close();await settle();}
+  }
+});
+
+test('rapidly reversing label flags preserves the final request and does not rebuild the counters', async () => {
+  const calls=[],popup=createPopup(calls);
+  globalThis.window={setTimeout,clearTimeout,open:() => popup};
+  const hud=new SteamHud();
+  let settings={...defaults,pingEnabled:true,pingShowLabel:true};
+  try {
+    await hud.open(overlay,settings);hud.render(144,settings,25);
+    const fpsValue=value(popup,'fps'),pingValue=value(popup,'ping'),nativeBefore=calls.length;
+    for(const enabled of [false,true,false,true,false]) {
+      settings={...settings,showUnit:enabled,pingShowLabel:enabled,pingShowUnit:enabled};
+      hud.apply(overlay,settings);hud.render(144,settings,25);
+    }
+    for(const name of ['fps-unit','ping-prefix','ping-unit']) {
+      assert.equal(label(popup,name).getAttribute('aria-hidden'),'true');
+      assert.equal(label(popup,name).style.gridTemplateColumns,'0fr');
+    }
+    assert.equal(visibleText(metric(popup,'fps')),'144');assert.equal(visibleText(metric(popup,'ping')),'25');
+    assert.equal(value(popup,'fps'),fpsValue);assert.equal(value(popup,'ping'),pingValue);
+    assert.equal(calls.length,nativeBefore);
+  } finally {hud.close();await settle();}
 });

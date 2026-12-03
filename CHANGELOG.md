@@ -10,10 +10,12 @@
 - Поздняя загрузка шрифта не перемещает видимый счётчик. Быстрые переключения отменяют старое появление; отложенное закрытие не затрагивает новое окно.
 - Переходы контролов настроек приведены к 120 мс. Списки проявляются после расчёта положения, фокус и закрытие по Esc остаются мгновенными.
 - Уменьшение движения Windows отключает анимации HUD и настроек. При приостановке композитора закрытие окна ограничено по времени.
+- Подписи FPS, пинга и единицы измерения плавно проявляются и сворачиваются за 140 мс в игре и предпросмотре. Цифры обновляются сразу, переключение подписей не перемещает нативное окно. Быстрая смена направления и уменьшение движения учитываются.
 - HUD show and hide use the same 140 ms opacity fade. The window opens at its final position, without moving from placeholder coordinates or repeating Steam's pin transition.
 - Late font loading cannot move the visible counter. Rapid toggles cancel stale reveals; delayed cleanup cannot close a replacement window.
 - Settings controls use consistent 120 ms transitions. Dropdowns fade after placement; focus and Escape closing remain immediate.
 - Windows reduced motion disables HUD and settings animations. Suspended compositor animations have bounded window cleanup.
+- FPS and ping labels and units fade and collapse over 140 ms in-game and in the preview. Numeric updates remain immediate; label toggles do not move the native window. Rapid reversals and reduced motion are supported.
 
 ### Русский
 

@@ -129,7 +129,7 @@ try {
   await tab('Ping');
   await page.getByRole('switch', { name: /^Show ping/ }).check();
   await page.getByRole('switch', { name: 'Show Ping label', exact: true }).check();
-  assert.equal(await page.locator('.fps-preview-ping').innerText(), 'Ping 42 ms');
+  assert.equal(await page.locator('.fps-preview-ping').textContent(), 'Ping 42 ms');
   const layout = page.getByRole('combobox', { name: 'Position beside FPS', exact: true });
   for (const [name, value, direction] of [['Above FPS', 'above', 'column-reverse'], ['Below FPS', 'below', 'column'], ['In one row', 'inline', 'row']]) {
     await layout.click();
@@ -173,7 +173,7 @@ try {
   await page.getByRole('heading', { name: 'Основные', exact: true }).waitFor();
   assert.equal(await page.getByRole('combobox', { name: 'Обновление цифр', exact: true }).innerText(), '250 мс');
   assert.equal(await page.getByText('Настройки открыты в браузере', { exact: true }).count(), 1);
-  assert.equal(await page.locator('.fps-preview-ping').innerText(), 'Пинг 42 мс');
+  assert.equal(await page.locator('.fps-preview-ping').textContent(), 'Пинг 42 мс');
 
   const ruSections = ['Основные', 'Оформление', 'Положение', 'Пинг', 'Наборы', 'Язык', 'О плагине'];
   for (const name of ruSections) {

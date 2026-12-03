@@ -17,12 +17,19 @@ interface HudWindow extends Window {
 }
 type Motion = { done: Promise<void>; cancel(): number };
 type Placement = { width: number; height: number; x: number; y: number };
+type HudContent = {
+  content: HTMLDivElement; fps: HTMLSpanElement; ping: HTMLSpanElement;
+  fpsValue: HTMLSpanElement; pingValue: HTMLSpanElement;
+  fpsUnit: HTMLSpanElement; pingPrefix: HTMLSpanElement; pingUnit: HTMLSpanElement;
+};
 
 export class SteamHud {
   private popup: HudWindow | null = null;
   private content: HTMLDivElement | null = null;
   private fpsLabel: HTMLSpanElement | null = null;
   private pingLabel: HTMLSpanElement | null = null;
+  private parts: HudContent | null = null;
+  private partsKey = '';
   private lastFps: number | null = null;
   private lastPing: number | null = null;
   private key = '';
@@ -98,6 +105,63 @@ export class SteamHud {
     content.style.alignItems = s.pingLayout === 'inline' ? 'center' : s.corner.endsWith('right') ? 'flex-end' : 'flex-start';
     content.style.gap = `${s.showFps && s.pingEnabled ? s.pingGap : 0}px`;
   }
+  private setPart(part: HTMLElement, text: string, visible: boolean) {
+    const inner = part.firstElementChild as HTMLElement;
+    if (inner.textContent !== text) inner.textContent = text;
+    part.setAttribute('aria-hidden', String(!visible));
+    part.style.gridTemplateColumns = visible ? '1fr' : '0fr';
+    part.style.opacity = visible ? '1' : '0';
+  }
+  private syncParts(s: Settings) {
+    const parts = this.parts;
+    if (!parts) return;
+    const key = `${s.language}:${s.showUnit}:${s.pingShowLabel}:${s.pingShowUnit}`;
+    if (key === this.partsKey) return;
+    this.partsKey = key;
+    this.setPart(parts.fpsUnit, ' FPS', s.showUnit);
+    this.setPart(parts.pingPrefix, `${translate(s.language, 'ping.label')} `, s.pingShowLabel);
+    this.setPart(parts.pingUnit, ` ${translate(s.language, 'common.ms')}`, s.pingShowUnit);
+  }
+  private createContent(doc: Document, s: Settings): HudContent {
+    const content = doc.createElement('div'); content.setAttribute('data-hud-content', '');
+    Object.assign(content.style, {
+      all: 'initial', display: 'inline-flex', position: 'absolute', top: '2px', width: 'max-content', height: 'max-content', pointerEvents: 'none',
+      maxWidth: 'none', maxHeight: 'none', boxSizing: 'border-box', flex: 'none', margin: '0', padding: '0', opacity: '0',
+    });
+    const fps = doc.createElement('span'), ping = doc.createElement('span');
+    fps.setAttribute('data-metric', 'fps'); ping.setAttribute('data-metric', 'ping');
+    for (const label of [fps, ping]) Object.assign(label.style, {
+      all: 'initial', display: 'block', width: 'max-content', height: 'max-content', maxWidth: 'none', maxHeight: 'none', boxSizing: 'border-box', flex: 'none', margin: '0', pointerEvents: 'none',
+    });
+    const value = (metric: string) => {
+      const span = doc.createElement('span'); span.setAttribute('data-value', metric);
+      span.textContent = '—'; Object.assign(span.style, { all: 'unset', whiteSpace: 'pre' }); return span;
+    };
+    const part = (name: string, text: string, visible: boolean) => {
+      const outer = doc.createElement('span'), inner = doc.createElement('span'); outer.setAttribute('data-label', name);
+      Object.assign(outer.style, { all: 'unset', display: 'inline-grid', verticalAlign: 'baseline', minWidth: '0', overflow: 'hidden',
+        transition: 'grid-template-columns 140ms ease-in-out, opacity 140ms ease-in-out' });
+      Object.assign(inner.style, { all: 'unset', display: 'block', minWidth: '0', overflow: 'hidden', whiteSpace: 'pre' });
+      outer.append(inner); this.setPart(outer, text, visible); return outer;
+    };
+    const fpsValue = value('fps'), pingValue = value('ping');
+    const fpsUnit = part('fps-unit', ' FPS', s.showUnit);
+    const pingPrefix = part('ping-prefix', `${translate(s.language, 'ping.label')} `, s.pingShowLabel);
+    const pingUnit = part('ping-unit', ` ${translate(s.language, 'common.ms')}`, s.pingShowUnit);
+    fps.append(fpsValue, fpsUnit); ping.append(pingPrefix, pingValue, pingUnit); content.append(fps, ping);
+    this.styleContent(content, fps, ping, s);
+    return { content, fps, ping, fpsValue, pingValue, fpsUnit, pingPrefix, pingUnit };
+  }
+  private reservedDimensions(doc: Document, s: Settings) {
+    // Measure a separate full-label layout. Live token transitions and number
+    // nodes stay untouched, while both label states share one native window.
+    const parts = this.createContent(doc, { ...s, showUnit: true, pingShowLabel: true, pingShowUnit: true });
+    parts.fpsValue.textContent = '99999'; parts.pingValue.textContent = '99999';
+    Object.assign(parts.content.style, { position: 'fixed', left: '0', top: '0', right: 'auto', visibility: 'hidden', pointerEvents: 'none' });
+    doc.body.append(parts.content);
+    try { return this.dimensions(parts.content, s); }
+    finally { parts.content.remove(); }
+  }
   private dimensions(content: HTMLElement, s: Settings) {
     const bounds = content.getBoundingClientRect();
     const fpsHeight = s.showFps ? s.fontSize * 1.2 + s.paddingY * 2 : 0;
@@ -117,14 +181,7 @@ export class SteamHud {
   private initialPlacement(info: OverlayInfo, s: Settings): Placement {
     const doc = window.document;
     if (doc?.body) {
-      const content = doc.createElement('div'), fps = doc.createElement('span'), ping = doc.createElement('span');
-      Object.assign(content.style, { all: 'initial', position: 'fixed', left: '0', top: '0', display: 'inline-flex', width: 'max-content', height: 'max-content', visibility: 'hidden', opacity: '0', pointerEvents: 'none' });
-      for (const label of [fps, ping]) Object.assign(label.style, { all: 'initial', display: 'block', width: 'max-content', height: 'max-content', boxSizing: 'border-box', flex: 'none', margin: '0' });
-      this.styleContent(content, fps, ping, s);
-      fps.textContent = this.fpsText(99999, s); ping.textContent = this.pingText(99999, s);
-      content.append(fps, ping); doc.body.append(content);
-      try { return this.place(info, s, this.dimensions(content, s)); }
-      finally { content.remove(); }
+      return this.place(info, s, this.reservedDimensions(doc, s));
     }
     // Shared JS contexts without a document still open directly at the target
     // corner. The hidden popup performs the exact intrinsic measurement next.
@@ -254,19 +311,12 @@ export class SteamHud {
     doc.title = 'FPS Overlay+';
     doc.documentElement.style.cssText = 'width:100%;height:100%;margin:0!important;padding:0!important;background:transparent!important;overflow:hidden!important;pointer-events:none';
     doc.body.style.cssText = 'width:100%;height:100%;margin:0!important;padding:0!important;border:0!important;background:transparent!important;overflow:hidden!important;pointer-events:none;display:block;position:relative';
-    this.content = doc.createElement('div');
-    this.content.setAttribute('data-hud-content', '');
-    Object.assign(this.content.style, {
-      display:'inline-flex', position:'absolute', top:'2px', width:'max-content', height:'max-content',
-      maxWidth:'none', maxHeight:'none', boxSizing:'border-box', flex:'none', margin:'0', padding:'0', opacity:'0',
-    });
-    this.fpsLabel = doc.createElement('span'); this.fpsLabel.setAttribute('data-metric','fps');
-    this.pingLabel = doc.createElement('span'); this.pingLabel.setAttribute('data-metric','ping');
-    for (const label of [this.fpsLabel, this.pingLabel]) Object.assign(label.style, {
-      display:'block', width:'max-content', height:'max-content', maxWidth:'none', maxHeight:'none', boxSizing:'border-box', flex:'none', margin:'0',
-    });
-    this.content.append(this.fpsLabel, this.pingLabel);
+    this.parts = this.createContent(doc, settings); this.partsKey = '';
+    this.content = this.parts.content; this.fpsLabel = this.parts.fps; this.pingLabel = this.parts.ping;
     doc.body.replaceChildren(this.content);
+    const style = doc.createElement('style');
+    style.textContent = '@media(prefers-reduced-motion:reduce){[data-label]{transition:none!important}}';
+    doc.head?.append(style);
     const resized = () => this.fitViewport();
     popup.addEventListener?.('resize', resized);
     this.removeResize = () => popup.removeEventListener?.('resize', resized);
@@ -285,12 +335,6 @@ export class SteamHud {
     if (popup.closed || this.popup !== popup) throw this.problem(settings, 'status.windowClosed');
     this.motion = this.fade(popup, this.content!, 0, 1);
   }
-  private fpsText(value: number | null, s: Settings) {
-    return `${value === null ? '—' : Math.round(value)}${s.showUnit ? ' FPS' : ''}`;
-  }
-  private pingText(value: number | null, s: Settings) {
-    return `${s.pingShowLabel ? `${translate(s.language,'ping.label')} ` : ''}${value === null ? '—' : Math.round(value)}${s.pingShowUnit ? ` ${translate(s.language,'common.ms')}` : ''}`;
-  }
   apply(info: OverlayInfo, s: Settings, fontRefresh = false) {
     const popup = this.popup, content = this.content, fps = this.fpsLabel, ping = this.pingLabel;
     if (!popup || popup.closed || !content || !fps || !ping) return;
@@ -305,11 +349,10 @@ export class SteamHud {
     }
     popup.document.documentElement.lang = s.language;
     this.styleContent(content, fps, ping, s);
-    content.style.transform = 'none';
+    this.syncParts(s);
     // Reserve five tabular digits once per appearance change. Number updates
     // only change text; neither IPC resizing nor layout probes run per sample.
-    fps.textContent = this.fpsText(99999,s); ping.textContent = this.pingText(99999,s);
-    const natural = this.dimensions(content, s);
+    const natural = this.reservedDimensions(popup.document, s);
     // A font that arrives after the bounded preparation may refine glyphs, but
     // must not start a native movement while the counter is fading or visible.
     const { width, height, x, y } = fontRefresh && this.placement && (this.motion || content.style.opacity !== '0')
@@ -322,14 +365,14 @@ export class SteamHud {
     if (x !== this.placement?.x || y !== this.placement?.y) popup.SteamClient?.Window?.MoveTo?.(x, y, false);
     this.placement = { width, height, x, y };
     this.fitViewport();
-    fps.textContent = this.fpsText(this.lastFps,s); ping.textContent = this.pingText(this.lastPing,s);
   }
   render(fps: number | null, s: Settings, ping: number | null = null) {
-    if (!this.fpsLabel || !this.pingLabel || !this.popup || this.popup.closed) return;
+    if (!this.parts || !this.popup || this.popup.closed) return;
     this.lastFps = fps; this.lastPing = ping;
-    const fpsText = this.fpsText(fps,s), pingText = this.pingText(ping,s);
-    if (this.fpsLabel.textContent !== fpsText) this.fpsLabel.textContent = fpsText;
-    if (this.pingLabel.textContent !== pingText) this.pingLabel.textContent = pingText;
+    this.syncParts(s);
+    const fpsText = fps === null ? '—' : String(Math.round(fps)), pingText = ping === null ? '—' : String(Math.round(ping));
+    if (this.parts.fpsValue.textContent !== fpsText) this.parts.fpsValue.textContent = fpsText;
+    if (this.parts.pingValue.textContent !== pingText) this.parts.pingValue.textContent = pingText;
   }
   close() {
     this.openGeneration++;
@@ -338,7 +381,7 @@ export class SteamHud {
     this.motion = null;
     this.cancelReveal?.(); this.cancelReveal = null;
     this.removeResize?.(); this.removeResize = null; this.geometry = null;
-    this.popup = null; this.content = null; this.fpsLabel = null; this.pingLabel = null; this.placement = null;
+    this.popup = null; this.content = null; this.fpsLabel = null; this.pingLabel = null; this.parts = null; this.partsKey = ''; this.placement = null;
     this.lastFps = null; this.lastPing = null; this.key = ''; this.fontGeneration++;
     if (!popup || popup.closed) return;
     let finished = false, motion: Motion | undefined;
