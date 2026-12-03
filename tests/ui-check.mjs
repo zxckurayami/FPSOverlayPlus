@@ -59,6 +59,62 @@ async function showMetricState(language, fpsStatus) {
   await metricPage.locator('.fps-metric-status').waitFor();
 }
 
+async function verifySettingsMotion(language, reducedMotion) {
+  await metricPage.emulateMedia({ reducedMotion });
+  await showMetricState(language, 'live');
+  const toggle = metricPage.getByRole('switch', { name: language === 'ru' ? 'Включить оверлей' : 'Enable overlay', exact: true });
+  const toggleMotion = await toggle.evaluate((element) => {
+    const style = getComputedStyle(element), thumb = getComputedStyle(element, '::before');
+    return { properties: style.transitionProperty, duration: style.transitionDuration,
+      thumbProperties: thumb.transitionProperty, thumbDuration: thumb.transitionDuration, thumbLeft: thumb.left };
+  });
+  assert.equal(toggleMotion.thumbLeft, '3px', 'Switch motion must keep a fixed layout position');
+  if (reducedMotion === 'reduce') {
+    assert.equal(toggleMotion.duration, '0s');
+    assert.equal(toggleMotion.thumbDuration, '0s', 'Reduced motion must include pseudo-elements');
+  } else {
+    assert.ok(toggleMotion.duration.split(',').every((value) => value.trim() === '0.12s'));
+    assert.ok(toggleMotion.thumbProperties.includes('transform') && !toggleMotion.thumbProperties.includes('left'));
+    assert.ok(!toggleMotion.properties.includes('all') && !toggleMotion.properties.includes('transform'));
+  }
+  await toggle.uncheck();
+  assert.equal(await toggle.isChecked(), false, 'Visual transitions must not delay a control change');
+  await toggle.focus();
+  await metricPage.keyboard.press('Tab');
+  await metricPage.keyboard.press('Shift+Tab');
+  assert.equal(await toggle.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid', 'Keyboard focus stays immediately visible');
+  const refresh = metricPage.getByRole('combobox', { name: language === 'ru' ? 'Обновление цифр' : 'Update interval', exact: true });
+  for (const width of [310, 375]) {
+    await metricPage.setViewportSize({ width, height: 860 });
+    await refresh.click();
+    const list = metricPage.getByRole('listbox');
+    const motion = await list.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const animations = element.getAnimations();
+      const geometry = () => { const r = element.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
+      const samples = [];
+      for (const animation of animations) {
+        animation.pause();
+        for (const time of [0, 60, 120]) { animation.currentTime = time; samples.push(geometry()); }
+      }
+      return { name: style.animationName, transform: style.transform, placed: element.classList.contains('fps-select-list-placed'),
+        keyframeProperties: animations.flatMap((animation) => animation.effect.getKeyframes().flatMap((frame) => Object.keys(frame))), samples };
+    });
+    assert.equal(motion.placed, true, 'Listbox entry must wait for valid placement');
+    assert.equal(motion.transform, 'none', 'Opening a listbox must not slide or scale it');
+    if (reducedMotion === 'reduce') assert.equal(motion.name, 'none');
+    else {
+      assert.equal(motion.name, 'fps-select-appear');
+      assert.ok(motion.keyframeProperties.includes('opacity'));
+      assert.equal(motion.keyframeProperties.some((property) => ['transform', 'left', 'top', 'height', 'width'].includes(property)), false);
+      for (const sample of motion.samples) assert.deepEqual(sample, motion.samples[0], 'Fade progress must leave anchored listbox geometry unchanged');
+    }
+    await metricPage.keyboard.press('Escape');
+    assert.equal(await metricPage.getByRole('listbox').count(), 0, 'Escape closes the menu immediately during a fade');
+    assert.equal(await refresh.evaluate((element) => element === document.activeElement), true);
+  }
+}
+
 try {
   for (const language of ['en', 'ru']) for (const fpsStatus of ['error', 'waiting', 'live']) {
     await showMetricState(language, fpsStatus);
@@ -106,7 +162,9 @@ try {
     assert.equal(await metricPage.locator('.fps-controls > .fps-runtime p').innerText(), expectedPing,
       'The dedicated ping tab must also retain the live value after an FPS failure');
   }
+  for (const language of ['en', 'ru']) for (const reducedMotion of ['no-preference', 'reduce']) await verifySettingsMotion(language, reducedMotion);
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   console.log('Metric status UI verified: independent FPS error/waiting/live with live ping in both languages at 310/375/768/1180px, localized error and retry action, no clipped status cells, no external requests or page errors.');
+  console.log('Settings motion verified: immediate keyboard/control feedback, fixed switch layout, opacity-only placed dropdowns with stable geometry at 310/375px in both languages, immediate Escape dismissal, reduced motion including pseudo-elements.');
 } finally { await browser.close(); }

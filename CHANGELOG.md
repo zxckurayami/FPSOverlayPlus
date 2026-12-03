@@ -2,6 +2,19 @@
 
 ## 0.1.1 — 2026-12-03
 
+### Патч анимаций / Animation patch — 2026-12-03
+
+Номер версии сохранён: 0.1.1. / Plugin version remains 0.1.1.
+
+- Появление и скрытие HUD используют одинаковый переход прозрачности за 140 мс. Окно сразу создаётся на выбранном месте, без перемещения из начальных координат и повторного закрепления.
+- Поздняя загрузка шрифта не перемещает видимый счётчик. Быстрые переключения отменяют старое появление; отложенное закрытие не затрагивает новое окно.
+- Переходы контролов настроек приведены к 120 мс. Списки проявляются после расчёта положения, фокус и закрытие по Esc остаются мгновенными.
+- Уменьшение движения Windows отключает анимации HUD и настроек. При приостановке композитора закрытие окна ограничено по времени.
+- HUD show and hide use the same 140 ms opacity fade. The window opens at its final position, without moving from placeholder coordinates or repeating Steam's pin transition.
+- Late font loading cannot move the visible counter. Rapid toggles cancel stale reveals; delayed cleanup cannot close a replacement window.
+- Settings controls use consistent 120 ms transitions. Dropdowns fade after placement; focus and Escape closing remain immediate.
+- Windows reduced motion disables HUD and settings animations. Suspended compositor animations have bounded window cleanup.
+
 ### Русский
 
 - Ошибка, ожидание запуска или зависший ответ FPS больше не скрывают пинг и весь HUD. Запуск и чтение FPS отделены от обновления окна.
@@ -9,7 +22,7 @@
 - Статусы FPS и пинга отображаются отдельно. Пинг больше не маскирует отсутствие кадров статусом «работает»; вместо пустого FPS показан прочерк.
 - При появлении окно ждёт готовности Steam API и доставки размеров. Закрытие отменяет отложенный показ предыдущего окна.
 - Индикатор подстраивается под фактическую область окна при DPI 125–200% и последующих изменениях размера. Обновление цифр не вызывает изменение размеров.
-- Ошибка загрузки встроенного шрифта сохраняет запасной шрифт; успешная поздняя загрузка пересчитывает размещение.
+- Ошибка загрузки встроенного шрифта сохраняет запасной шрифт; успешная поздняя загрузка подгоняет текст к уже выбранной области окна.
 - Кеш DLL перенесён в `%LOCALAPPDATA%\FPSOverlayPlus\cache`; права записи в папку установки Steam больше не нужны. Unicode-пути и проверка точных байтов сохранены.
 - Устранён конфликт ETW-сессий между загруженными сборками DLL. Исходная ошибка доступа Windows больше не заменяется другим кодом.
 - Добавлены регрессии отказов и зависаний FPS, повторного показа, масштабирования, недоступных шрифтов и отдельных статусов на двух языках.
@@ -22,7 +35,7 @@
 - Separate FPS and ping statuses prevent live ping from masking missing frames. Unavailable FPS shows a dash instead of an empty display.
 - Window presentation waits for the Steam bridge and delivered geometry. Closing cancels the previous window's pending reveal.
 - The HUD fits the actual window viewport at 125–200% DPI and after subsequent resize events. Numeric updates do not resize the window.
-- Bundled-font failures retain a fallback; a later successful load updates layout.
+- Bundled-font failures retain a fallback; a later successful load fits text within the existing window placement.
 - The DLL cache now uses `%LOCALAPPDATA%\FPSOverlayPlus\cache`, removing the need to write to Steam's installation folder. Unicode paths and exact-byte checks are retained.
 - Fixed ETW session collisions between loaded DLL builds and preservation of the original Windows access error.
 - Added failure/stall, repeated-reveal, scaling, font-fallback and bilingual metric-status regressions.

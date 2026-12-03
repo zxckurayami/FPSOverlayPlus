@@ -173,7 +173,7 @@ export function Select<T extends string | number>({ label, value, options, onCha
         <span>{options[selectedIndex]?.label}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
-      {open && <div ref={list} id={`${id}-list`} className="fps-select-list" role="listbox" aria-labelledby={`${id}-label`}
+      {open && <div ref={list} id={`${id}-list`} className={`fps-select-list${placement ? ' fps-select-list-placed' : ''}`} role="listbox" aria-labelledby={`${id}-label`}
         style={{ ...placement, visibility: placement ? 'visible' : 'hidden' } as CSSProperties}>
         {options.map((option, index) => <div key={option.value} id={`${id}-option-${index}`} role="option"
           aria-selected={option.value === value} className={`fps-select-option${index === active ? ' fps-select-option-active' : ''}`}

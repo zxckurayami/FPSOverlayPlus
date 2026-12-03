@@ -11,9 +11,12 @@ interface HudWindow extends Window {
       ResizeTo?(w: number, h: number, scale: boolean): void;
       MoveTo?(x: number, y: number, applyBrowserScaleOrDPIValue: boolean | number): void;
       SetKeyFocus?(enabled: boolean): void;
+      GetWindowDimensions?(): Promise<{ x: number; y: number; width: number; height: number }>;
     };
   };
 }
+type Motion = { done: Promise<void>; cancel(): number };
+type Placement = { width: number; height: number; x: number; y: number };
 
 export class SteamHud {
   private popup: HudWindow | null = null;
@@ -26,6 +29,11 @@ export class SteamHud {
   private fontGeneration = 0;
   private cancelReveal: (() => void) | null = null;
   private removeResize: (() => void) | null = null;
+  private motion: Motion | null = null;
+  private retired = new Set<() => void>();
+  private serial = 0;
+  private openGeneration = 0;
+  private placement: Placement | null = null;
   private geometry: {
     width: number; height: number; requestedWidth: number; requestedHeight: number;
     beforeWidth: number; beforeHeight: number; right: boolean;
@@ -41,13 +49,116 @@ export class SteamHud {
     return !!popup.SteamClient?.Overlay?.SetWindowPinned && !!popup.SteamClient?.Window?.MoveTo && !!popup.SteamClient?.Window?.ResizeTo;
   }
   private alpha(popup: HudWindow, value: number) {
-    // Some Steam builds expose this optional bridge before its implementation
-    // is ready. It must never prevent an otherwise usable HUD from appearing.
+    // Opacity is an optional native presentation enhancement. A missing bridge
+    // must never prevent an otherwise usable HUD from appearing.
     try {
       const overlay = popup.SteamClient?.Overlay;
       if (overlay?.SetWindowAlpha) { overlay.SetWindowAlpha(value); return true; }
     } catch { /* Default opacity is usable. */ }
     return false;
+  }
+  private opacity(popup: HudWindow, content: HTMLElement) {
+    try {
+      const value = Number.parseFloat(popup.getComputedStyle(content).opacity);
+      if (Number.isFinite(value)) return Math.max(0, Math.min(1, value));
+    } catch { /* A destroyed popup no longer has computed styles. */ }
+    const value = Number.parseFloat(content.style.opacity);
+    return Number.isFinite(value) ? value : 1;
+  }
+  private fade(popup: HudWindow, content: HTMLElement, from: number, to: number): Motion {
+    let animation: Animation | undefined, timer = 0, completed = false;
+    let resolve!: () => void;
+    const done = new Promise<void>((finish) => { resolve = finish; });
+    const complete = (value = to) => {
+      if (completed) return;
+      completed = true;
+      content.style.opacity = String(value);
+      window.clearTimeout(timer);
+      try { animation?.cancel(); } catch { /* CEF may have destroyed its surface. */ }
+      resolve();
+    };
+    const reduced = popup.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    content.style.opacity = String(to);
+    if (!reduced && Math.abs(from - to) > 0.001 && typeof content.animate === 'function') {
+      try {
+        animation = content.animate([{ opacity: from }, { opacity: to }], { duration: 140, easing: 'ease-in-out' });
+        // Only the compositor changes opacity. No native calls or JS callbacks
+        // run for individual animation frames. Suspended CEF still cleans up.
+        timer = window.setTimeout(() => complete(), 220);
+        void animation.finished.then(() => complete(), () => complete());
+      } catch { complete(); }
+    } else complete();
+    return { done, cancel: () => { const value = this.opacity(popup, content); complete(value); return value; } };
+  }
+  private styleContent(content: HTMLElement, fps: HTMLElement, ping: HTMLElement, s: Settings) {
+    Object.assign(fps.style, appearance(s)); Object.assign(ping.style, pingAppearance(s));
+    fps.style.display = s.showFps ? 'block' : 'none';
+    ping.style.display = s.pingEnabled ? 'block' : 'none';
+    content.style.flexDirection = s.pingLayout === 'inline' ? 'row' : s.pingLayout === 'above' ? 'column-reverse' : 'column';
+    content.style.alignItems = s.pingLayout === 'inline' ? 'center' : s.corner.endsWith('right') ? 'flex-end' : 'flex-start';
+    content.style.gap = `${s.showFps && s.pingEnabled ? s.pingGap : 0}px`;
+  }
+  private dimensions(content: HTMLElement, s: Settings) {
+    const bounds = content.getBoundingClientRect();
+    const fpsHeight = s.showFps ? s.fontSize * 1.2 + s.paddingY * 2 : 0;
+    const pingHeight = s.pingEnabled ? s.pingFontSize * 1.2 + s.paddingY * 2 : 0;
+    const floor = s.pingLayout === 'inline' ? Math.max(fpsHeight, pingHeight) : fpsHeight + pingHeight + (s.showFps && s.pingEnabled ? s.pingGap : 0);
+    return { width: Math.max(1, Math.ceil(Math.max(content.offsetWidth || bounds.width, content.scrollWidth || 0)) + 4),
+      height: Math.max(1, Math.ceil(Math.max(content.offsetHeight || bounds.height, content.scrollHeight || 0, floor)) + 4) };
+  }
+  private place(info: OverlayInfo, s: Settings, natural: { width: number; height: number }): Placement {
+    const scale = Math.min(1, info.nScreenWidth / natural.width, info.nScreenHeight / natural.height);
+    const width = Math.min(info.nScreenWidth, Math.ceil(natural.width * scale));
+    const height = Math.min(info.nScreenHeight, Math.ceil(natural.height * scale));
+    const x = s.corner.endsWith('right') ? info.nScreenWidth - s.offsetX - width : s.offsetX;
+    const y = s.corner.startsWith('bottom') ? info.nScreenHeight - s.offsetY - height : s.offsetY;
+    return { width, height, x: Math.max(0, Math.min(info.nScreenWidth - width, x)), y: Math.max(0, Math.min(info.nScreenHeight - height, y)) };
+  }
+  private initialPlacement(info: OverlayInfo, s: Settings): Placement {
+    const doc = window.document;
+    if (doc?.body) {
+      const content = doc.createElement('div'), fps = doc.createElement('span'), ping = doc.createElement('span');
+      Object.assign(content.style, { all: 'initial', position: 'fixed', left: '0', top: '0', display: 'inline-flex', width: 'max-content', height: 'max-content', visibility: 'hidden', opacity: '0', pointerEvents: 'none' });
+      for (const label of [fps, ping]) Object.assign(label.style, { all: 'initial', display: 'block', width: 'max-content', height: 'max-content', boxSizing: 'border-box', flex: 'none', margin: '0' });
+      this.styleContent(content, fps, ping, s);
+      fps.textContent = this.fpsText(99999, s); ping.textContent = this.pingText(99999, s);
+      content.append(fps, ping); doc.body.append(content);
+      try { return this.place(info, s, this.dimensions(content, s)); }
+      finally { content.remove(); }
+    }
+    // Shared JS contexts without a document still open directly at the target
+    // corner. The hidden popup performs the exact intrinsic measurement next.
+    return this.place(info, s, { width: 240, height: Math.ceil((s.fontSize + s.pingFontSize) * 1.2 + s.paddingY * 4 + s.pingGap + 4) });
+  }
+  private async prepareFonts(doc: Document | undefined, s: Settings) {
+    if (!doc) return;
+    const families = [...new Set([...(s.showFps ? [s.fontFamily] : []), ...(s.pingEnabled ? [s.pingFontFamily] : [])])];
+    if (families.every((family) => fontReady(doc, family))) return;
+    let timer = 0;
+    try {
+      await Promise.race([Promise.all(families.map((family) => loadFont(doc, family))),
+        new Promise<void>((resolve) => { timer = window.setTimeout(resolve, 250); })]);
+    } finally { window.clearTimeout(timer); }
+  }
+  private async settlePosition(popup: HudWindow) {
+    const native = popup.SteamClient?.Window;
+    if (!native?.GetWindowDimensions) return;
+    // Only initial presentation checks native position. Correctly prepositioned
+    // windows need one read; a delayed correction gets a bounded three retries.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (this.popup !== popup || popup.closed) return;
+      let timer = 0;
+      let request: ReturnType<NonNullable<typeof native.GetWindowDimensions>>;
+      try { request = Promise.resolve(native.GetWindowDimensions()); } catch { return; }
+      const actual = await Promise.race([request.catch(() => undefined),
+        new Promise<undefined>((resolve) => { timer = window.setTimeout(() => resolve(undefined), 160); })]);
+      window.clearTimeout(timer);
+      if (!actual) return;
+      const expected = this.placement;
+      if (expected && Math.abs(actual.x - expected.x) <= 1 && Math.abs(actual.y - expected.y) <= 1 &&
+          Math.abs(actual.width - expected.width) <= 1 && Math.abs(actual.height - expected.height) <= 1) return;
+      if (attempt < 3) await new Promise<void>((resolve) => window.setTimeout(resolve, 80));
+    }
   }
   private fitViewport() {
     const popup = this.popup, content = this.content, geometry = this.geometry;
@@ -109,22 +220,27 @@ export class SteamHud {
   }
   async open(info: OverlayInfo, settings: Settings) {
     this.close();
+    const generation = this.openGeneration;
+    for (const finish of [...this.retired]) finish();
     if (![info.nScreenWidth, info.nScreenHeight].every((value) => Number.isFinite(value) && value > 0)) {
       throw this.problem(settings, 'status.windowFailed', 'Steam screen dimensions');
     }
     // Bind a pinned Steam surface to the existing game overlay browser.
+    await this.prepareFonts(window.document, settings);
+    if (generation !== this.openGeneration) throw this.problem(settings, 'status.windowClosed');
+    const initial = this.initialPlacement(info, settings);
     const params = new URLSearchParams({ createflags: '16', pid: String(info.unPID), browser: String(info.nBrowserID), browserType: String(info.eBrowserType), pinned: 'true' });
-    const popup = window.open(`about:blank?${params}`, `FPSOverlayPlus_${info.unPID}_${info.nBrowserID}`,
-      'width=240,height=80,left=24,top=24,resizable=yes,status=0,toolbar=0,menubar=0,location=0') as HudWindow | null;
+    const popup = window.open(`about:blank?${params}`, `FPSOverlayPlus_${info.unPID}_${info.nBrowserID}_${++this.serial}`,
+      `width=${initial.width},height=${initial.height},left=${initial.x},top=${initial.y},resizable=yes,status=0,toolbar=0,menubar=0,location=0`) as HudWindow | null;
     if (!popup) throw this.problem(settings, 'status.windowFailed', 'Steam');
     this.popup = popup; this.key = `${info.unPID}:${info.nBrowserID}`;
+    this.placement = initial;
     let hidden = this.alpha(popup, 0);
     for (let i = 0; i < 20 && !this.ready(popup); i++) {
       await new Promise((resolve) => window.setTimeout(resolve, 50));
       if (popup.closed || this.popup !== popup) throw this.problem(settings, 'status.windowClosed');
       if (!hidden) hidden = this.alpha(popup, 0);
     }
-    const overlay = popup.SteamClient?.Overlay;
     if (!this.ready(popup)) {
       this.close(); throw this.problem(settings, 'status.pinUnavailable');
     }
@@ -142,7 +258,7 @@ export class SteamHud {
     this.content.setAttribute('data-hud-content', '');
     Object.assign(this.content.style, {
       display:'inline-flex', position:'absolute', top:'2px', width:'max-content', height:'max-content',
-      maxWidth:'none', maxHeight:'none', boxSizing:'border-box', flex:'none', margin:'0', padding:'0',
+      maxWidth:'none', maxHeight:'none', boxSizing:'border-box', flex:'none', margin:'0', padding:'0', opacity:'0',
     });
     this.fpsLabel = doc.createElement('span'); this.fpsLabel.setAttribute('data-metric','fps');
     this.pingLabel = doc.createElement('span'); this.pingLabel.setAttribute('data-metric','ping');
@@ -155,11 +271,19 @@ export class SteamHud {
     popup.addEventListener?.('resize', resized);
     this.removeResize = () => popup.removeEventListener?.('resize', resized);
     popup.SteamClient?.Window?.SetKeyFocus?.(false);
+    await this.prepareFonts(doc, settings);
+    if (popup.closed || this.popup !== popup) throw this.problem(settings, 'status.windowClosed');
     this.apply(info, settings);
-    overlay!.SetWindowPinned!(true);
     await this.settleLayout(popup);
+    await this.settlePosition(popup);
     if (popup.closed || this.popup !== popup) throw this.problem(settings, 'status.windowClosed');
     this.alpha(popup, 1);
+    // The URL already pins the popup. Repeating SetWindowPinned(true) here
+    // would ask Steam to run another native pin/show transition.
+    await this.settleLayout(popup);
+    await this.settlePosition(popup);
+    if (popup.closed || this.popup !== popup) throw this.problem(settings, 'status.windowClosed');
+    this.motion = this.fade(popup, this.content!, 0, 1);
   }
   private fpsText(value: number | null, s: Settings) {
     return `${value === null ? '—' : Math.round(value)}${s.showUnit ? ' FPS' : ''}`;
@@ -167,7 +291,7 @@ export class SteamHud {
   private pingText(value: number | null, s: Settings) {
     return `${s.pingShowLabel ? `${translate(s.language,'ping.label')} ` : ''}${value === null ? '—' : Math.round(value)}${s.pingShowUnit ? ` ${translate(s.language,'common.ms')}` : ''}`;
   }
-  apply(info: OverlayInfo, s: Settings) {
+  apply(info: OverlayInfo, s: Settings, fontRefresh = false) {
     const popup = this.popup, content = this.content, fps = this.fpsLabel, ping = this.pingLabel;
     if (!popup || popup.closed || !content || !fps || !ping) return;
     const generation = ++this.fontGeneration;
@@ -176,38 +300,27 @@ export class SteamHud {
       void Promise.all(families.map((family) => loadFont(popup.document, family))).then((loaded) => {
         // CSS already supplies a local fallback. A missing/unsupported bundled
         // font must not hide FPS, ping, or delay the first visible sample.
-        if (loaded.every(Boolean) && this.popup === popup && generation === this.fontGeneration) this.apply(info,s);
+        if (loaded.every(Boolean) && this.popup === popup && generation === this.fontGeneration) this.apply(info,s,true);
       });
     }
     popup.document.documentElement.lang = s.language;
-    Object.assign(fps.style, appearance(s)); Object.assign(ping.style, pingAppearance(s));
-    fps.style.display = s.showFps ? 'block' : 'none';
-    ping.style.display = s.pingEnabled ? 'block' : 'none';
-    content.style.flexDirection = s.pingLayout === 'inline' ? 'row' : s.pingLayout === 'above' ? 'column-reverse' : 'column';
-    content.style.alignItems = s.pingLayout === 'inline' ? 'center' : s.corner.endsWith('right') ? 'flex-end' : 'flex-start';
-    content.style.gap = `${s.showFps && s.pingEnabled ? s.pingGap : 0}px`;
+    this.styleContent(content, fps, ping, s);
     content.style.transform = 'none';
     // Reserve five tabular digits once per appearance change. Number updates
     // only change text; neither IPC resizing nor layout probes run per sample.
     fps.textContent = this.fpsText(99999,s); ping.textContent = this.pingText(99999,s);
-    const bounds = content.getBoundingClientRect();
-    const fpsHeight = s.showFps ? s.fontSize * 1.2 + s.paddingY * 2 : 0;
-    const pingHeight = s.pingEnabled ? s.pingFontSize * 1.2 + s.paddingY * 2 : 0;
-    const floor = s.pingLayout === 'inline' ? Math.max(fpsHeight,pingHeight) : fpsHeight + pingHeight + (s.showFps && s.pingEnabled ? s.pingGap : 0);
-    // Intrinsic sizing also works in Steam's about:blank quirks mode when its
-    // previous viewport is only 12px high. Include room for text shadows.
-    const naturalWidth = Math.max(1, Math.ceil(Math.max(bounds.width, content.scrollWidth || 0)) + 4);
-    const naturalHeight = Math.max(1, Math.ceil(Math.max(bounds.height, content.scrollHeight || 0, floor)) + 4);
-    const scale = Math.min(1, info.nScreenWidth / naturalWidth, info.nScreenHeight / naturalHeight);
-    const width = Math.min(info.nScreenWidth, Math.ceil(naturalWidth * scale));
-    const height = Math.min(info.nScreenHeight, Math.ceil(naturalHeight * scale));
+    const natural = this.dimensions(content, s);
+    // A font that arrives after the bounded preparation may refine glyphs, but
+    // must not start a native movement while the counter is fading or visible.
+    const { width, height, x, y } = fontRefresh && this.placement && (this.motion || content.style.opacity !== '0')
+      ? this.placement : this.place(info, s, natural);
+    const naturalWidth = natural.width, naturalHeight = natural.height;
     this.geometry = { width: naturalWidth, height: naturalHeight, requestedWidth: width, requestedHeight: height,
       beforeWidth: popup.innerWidth, beforeHeight: popup.innerHeight, right: s.corner.endsWith('right') };
-    const x = s.corner.endsWith('right') ? info.nScreenWidth - s.offsetX - width : s.offsetX;
-    const y = s.corner.startsWith('bottom') ? info.nScreenHeight - s.offsetY - height : s.offsetY;
     popup.SteamClient?.Window?.SetMinSize?.(1, 1);
-    popup.SteamClient?.Window?.ResizeTo?.(width, height, false);
-    popup.SteamClient?.Window?.MoveTo?.(Math.max(0, Math.min(info.nScreenWidth - width, x)), Math.max(0, Math.min(info.nScreenHeight - height, y)), false);
+    if (width !== this.placement?.width || height !== this.placement?.height) popup.SteamClient?.Window?.ResizeTo?.(width, height, false);
+    if (x !== this.placement?.x || y !== this.placement?.y) popup.SteamClient?.Window?.MoveTo?.(x, y, false);
+    this.placement = { width, height, x, y };
     this.fitViewport();
     fps.textContent = this.fpsText(this.lastFps,s); ping.textContent = this.pingText(this.lastPing,s);
   }
@@ -219,12 +332,26 @@ export class SteamHud {
     if (this.pingLabel.textContent !== pingText) this.pingLabel.textContent = pingText;
   }
   close() {
-    const popup = this.popup;
+    this.openGeneration++;
+    const popup = this.popup, content = this.content;
+    const from = popup && content ? (this.motion?.cancel() ?? this.opacity(popup, content)) : 0;
+    this.motion = null;
     this.cancelReveal?.(); this.cancelReveal = null;
     this.removeResize?.(); this.removeResize = null; this.geometry = null;
-    this.popup = null; this.content = null; this.fpsLabel = null; this.pingLabel = null;
+    this.popup = null; this.content = null; this.fpsLabel = null; this.pingLabel = null; this.placement = null;
     this.lastFps = null; this.lastPing = null; this.key = ''; this.fontGeneration++;
-    try { if (popup && !popup.closed) { popup.SteamClient?.Overlay?.SetWindowPinned?.(false); popup.close(); } }
-    catch { /* Steam may have already destroyed its game browser. */ }
+    if (!popup || popup.closed) return;
+    let finished = false, motion: Motion | undefined;
+    const finish = () => {
+      if (finished) return;
+      finished = true; this.retired.delete(finish); motion?.cancel();
+      try { if (!popup.closed) { popup.SteamClient?.Overlay?.SetWindowPinned?.(false); popup.close(); } }
+      catch { /* Steam may have already destroyed its game browser. */ }
+    };
+    this.retired.add(finish);
+    if (content && from > 0.001) {
+      motion = this.fade(popup, content, from, 0);
+      void motion.done.then(finish);
+    } else finish();
   }
 }

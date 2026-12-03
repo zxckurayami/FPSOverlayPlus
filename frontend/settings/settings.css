@@ -5,7 +5,7 @@
 @media(max-width:900px){.fps-settings{grid-template-columns:150px minmax(0,1fr)}.fps-workspace{padding:24px 22px}.fps-columns{gap:24px;grid-template-columns:minmax(210px,1fr) minmax(200px,240px)}.fps-brand{gap:7px;padding-left:3px;font-size:11px}.fps-sidebar{padding:25px 10px 20px}.fps-row small{max-width:220px}}
 @media(max-width:720px){.fps-settings{grid-template-columns:1fr;min-height:0}.fps-sidebar{display:block;border-right:0;border-bottom:1px solid #383838;padding:17px 20px 12px}.fps-brand{padding:0 0 13px;font-size:13px}.fps-sidebar nav{display:flex;flex-wrap:wrap;gap:2px}.fps-sidebar nav button{padding:7px 10px;min-height:36px;font-size:12px}.fps-sidebar-footer{display:none}.fps-columns{grid-template-columns:minmax(0,1fr) minmax(200px,240px);gap:22px}.fps-workspace{padding:22px 20px}.fps-page-header{padding-bottom:19px}.fps-page-header h1{font-size:24px}}
 @media(max-width:550px){.fps-columns{display:flex;flex-direction:column}.fps-controls{width:100%}.fps-preview-column{position:static;width:100%;max-width:360px;border-top:1px solid #393939;padding-top:20px;align-self:center}.fps-preview-screen{aspect-ratio:16/10}.fps-presets{grid-template-columns:1fr 1fr}.fps-workspace{padding:20px 18px}.fps-sidebar{padding-left:12px;padding-right:12px}.fps-brand{padding-left:6px}.fps-preview-details{margin-top:16px}.fps-row{min-height:51px}}
-@media(prefers-reduced-motion:reduce){.fps-settings *{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){.fps-settings *,.fps-settings *::before,.fps-settings *::after{animation:none!important;transition:none!important}}
 
 /* Isolate range controls from Steam themes that paint inputs as text fields. */
 .fps-settings .fps-range input[type=range]{appearance:none;-webkit-appearance:none;display:block;width:100%;height:24px;background:transparent!important;border:0;padding:0;box-shadow:none;margin:0;cursor:pointer}
@@ -50,3 +50,24 @@
 .fps-metric-status>div{display:flex;justify-content:space-between;gap:12px;margin:4px 0}
 .fps-metric-status dt{color:var(--fps-muted)}
 .fps-metric-status dd{margin:0;text-align:right;overflow-wrap:anywhere}
+
+/* Short state feedback; layout, focus rings and number updates remain immediate. */
+.fps-settings{--fps-motion-fast:120ms;--fps-motion-ease:cubic-bezier(.2,0,0,1)}
+.fps-settings button,.fps-settings .fps-toggle,.fps-settings .fps-color input[type=color]{transition:background-color var(--fps-motion-fast) var(--fps-motion-ease),border-color var(--fps-motion-fast) var(--fps-motion-ease),color var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings button:hover:not(.active):not(.selected){filter:none}
+.fps-settings .fps-toggle:before{left:3px;transform:translateX(0);transition:transform var(--fps-motion-fast) var(--fps-motion-ease),background-color var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings .fps-toggle:checked:before{left:3px;transform:translateX(14px)}
+.fps-settings .fps-corners button:hover:not(.selected){background:#2b2b2b;border-color:#8a8a8a}
+.fps-settings .fps-runtime button:hover{background:#444;border-color:#888}
+.fps-settings .fps-reset:hover{background:#252525;border-color:#7a7a7a}
+.fps-settings .fps-select-option{transition:background-color var(--fps-motion-fast) var(--fps-motion-ease),color var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings .fps-select-option>svg,.fps-settings .fps-languages button>svg{visibility:visible;opacity:0;transition:opacity var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings .fps-select-option[aria-selected=true]>svg,.fps-settings .fps-languages button[aria-pressed=true]>svg{opacity:1}
+.fps-settings .fps-select-list-placed{animation:fps-select-appear var(--fps-motion-fast) var(--fps-motion-ease) both}
+.fps-settings .fps-range{transition:opacity var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings .fps-status-dot{transition:background-color var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings .fps-range input[type=range]::-webkit-slider-thumb{transition:background-color var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings .fps-range input[type=range]:hover:not(:disabled)::-webkit-slider-thumb{background:#fff}
+.fps-settings .fps-range input[type=range]::-moz-range-thumb{transition:background-color var(--fps-motion-fast) var(--fps-motion-ease)}
+.fps-settings .fps-range input[type=range]:hover:not(:disabled)::-moz-range-thumb{background:#fff}
+@keyframes fps-select-appear{from{opacity:0}to{opacity:1}}

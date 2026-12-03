@@ -16,7 +16,8 @@ const hudSource = compile(await source('../frontend/runtime/hud.ts'))
   .replaceAll("'./fonts'", JSON.stringify(fontUri));
 const { SteamHud } = await import(uri(hudSource));
 
-function createPopup(calls) {
+function createPopup(calls, {animated = false, reducedMotion = false} = {}) {
+  const animations = [];
   class Element {
     constructor(tag) { this.tagName = tag.toUpperCase(); this.style = {}; this.dataset = {}; this.children = []; this.attributes = {}; this.textContent = ''; }
     setAttribute(name, value) { this.attributes[name] = value; }
@@ -37,6 +38,21 @@ function createPopup(calls) {
     },
   } };
   popup.listeners = listeners;
+  popup.animations = animations;
+  popup.matchMedia = () => ({matches:reducedMotion});
+  popup.getComputedStyle = (element) => ({opacity:String(element.animatedOpacity ?? element.style.opacity ?? 1)});
+  if (animated) Element.prototype.animate = function(keyframes, options) {
+    let resolve, reject;
+    const element = this;
+    const animation = {
+      keyframes, options, element, cancelled:false,
+      finished:new Promise((yes,no) => {resolve=yes;reject=no;}),
+      cancel() {this.cancelled=true;element.animatedOpacity=undefined;reject(new Error('Animation cancelled'));},
+      complete() {element.animatedOpacity=Number(keyframes.at(-1).opacity);resolve();},
+    };
+    element.animatedOpacity=Number(keyframes[0].opacity);
+    animations.push(animation);return animation;
+  };
   popup.addEventListener = (type, listener) => { let current = listeners.get(type); if (!current) listeners.set(type, current = new Set()); current.add(listener); };
   popup.removeEventListener = (type, listener) => listeners.get(type)?.delete(listener);
   document.defaultView = popup;
@@ -58,7 +74,7 @@ test('HUD uses the overlay PID, required native call arguments, stays unfocused,
   assert.equal(new URL(url).searchParams.get('pinned'), 'true');
   assert.equal(new URL(url).searchParams.get('createflags'), '16');
   const [, width, height] = calls.find((call) => call[0] === 'resize');
-  assert.ok(calls.findIndex((call) => call[0] === 'resize') < calls.findIndex((call) => call[0] === 'pin'));
+  assert.equal(calls.some((call) => call[0] === 'pin' && call[1]), false, 'The pinned URL already establishes pinning; repeating it can trigger native movement');
   assert.deepEqual(calls.filter((call) => call[0] === 'alpha'), [['alpha', 0], ['alpha', 1]]);
   assert.deepEqual(calls.find((call) => call[0] === 'move'), ['move', 1440 - defaults.offsetX - width, 1080 - defaults.offsetY - height, false]);
   hud.render(150, defaults);
@@ -66,9 +82,76 @@ test('HUD uses the overlay PID, required native call arguments, stays unfocused,
   hud.apply(overlay, defaults);
   assert.equal(metric(popup, 'fps').textContent, '150 FPS', 'Appearance changes preserve the last real sample');
   hud.close();
+  await Promise.resolve();await Promise.resolve();
   assert.equal(popup.listeners.get('resize').size, 0, 'Closing removes persistent layout listeners');
   assert.equal(popup.closed, true);
   assert.deepEqual(calls.at(-1), ['pin', false]);
+});
+
+test('show and hide animate opacity symmetrically without native calls per frame', async () => {
+  const calls=[],popup=createPopup(calls,{animated:true});
+  globalThis.window={setTimeout,clearTimeout,open:() => popup};
+  const hud=new SteamHud();
+  await hud.open(overlay,defaults);
+  const content=popup.document.body.children[0],show=popup.animations[0];
+  assert.deepEqual(show.keyframes,[{opacity:0},{opacity:1}]);
+  assert.equal(show.options.duration,140);
+  content.animatedOpacity=0.4;
+  const nativeCalls=calls.length;
+  hud.close();
+  assert.equal(hud.matches(overlay),false,'Closing releases current bindings immediately');
+  const hide=popup.animations[1];
+  assert.deepEqual(hide.keyframes,[{opacity:0.4},{opacity:0}]);
+  assert.deepEqual(hide.options,show.options);
+  assert.equal(popup.closed,false,'The retired surface remains present until its fade finishes');
+  assert.equal(calls.length,nativeCalls,'Starting a fade must not move, resize, pin or change native alpha');
+  hide.complete();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  assert.equal(popup.closed,true);
+  assert.deepEqual(calls.filter((call) => call[0]==='alpha'),[['alpha',0],['alpha',1]]);
+  assert.deepEqual(calls.filter((call) => call[0]==='pin'),[['pin',false]]);
+});
+
+test('rapid reopen cancels old fades and their callbacks cannot close the replacement', async () => {
+  const popups=[createPopup([],{animated:true}),createPopup([],{animated:true})];
+  const names=[];
+  globalThis.window={setTimeout,clearTimeout,open(_url,name) {names.push(name);return popups[names.length-1];}};
+  const hud=new SteamHud();
+  await hud.open(overlay,defaults);
+  popups[0].document.body.children[0].animatedOpacity=0.3;
+  hud.close();
+  await hud.open(overlay,defaults);
+  assert.notEqual(names[0],names[1]);
+  assert.equal(popups[0].closed,true,'New open flushes any retired native surface');
+  for(const animation of popups[0].animations) animation.complete();
+  await Promise.resolve();await Promise.resolve();
+  assert.equal(popups[1].closed,false);assert.equal(hud.matches(overlay),true);
+  popups[1].document.body.children[0].animatedOpacity=1;
+  hud.close();popups[1].animations.at(-1).complete();
+  await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  assert.equal(popups[1].closed,true);
+});
+
+test('reduced motion skips both fades and does not leave a retired surface', async () => {
+  const calls=[],popup=createPopup(calls,{animated:true,reducedMotion:true});
+  globalThis.window={setTimeout,clearTimeout,open:() => popup};
+  const hud=new SteamHud();await hud.open(overlay,defaults);
+  assert.equal(popup.animations.length,0);
+  hud.close();await Promise.resolve();await Promise.resolve();
+  assert.equal(popup.closed,true);assert.equal(popup.animations.length,0);
+});
+
+test('suspended compositor animations still release the native surface within a bounded time', async () => {
+  const calls=[],popup=createPopup(calls,{animated:true});
+  const timers=new Map();let timerId=0;
+  globalThis.window={setTimeout(callback,delay) {const id=++timerId;timers.set(id,{callback,delay});return id;},clearTimeout(id) {timers.delete(id);},open:() => popup};
+  const hud=new SteamHud();await hud.open(overlay,defaults);
+  popup.document.body.children[0].animatedOpacity=0.7;
+  hud.close();
+  const cleanup=[...timers.values()].sort((a,b) => a.delay-b.delay)[0];
+  assert.ok(cleanup && cleanup.delay<=220,'Suspended animations require a bounded independent cleanup timer');
+  cleanup.callback();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  assert.equal(popup.closed,true,'A never-finishing Web Animation cannot keep a pinned window alive');
+  assert.deepEqual(calls.filter((call) => call[0]==='pin'),[['pin',false]]);
 });
 
 test('FPS and game ping render independently in both languages and never resize for samples', async () => {
@@ -114,9 +197,10 @@ test('closing during compositor preparation cancels a stale reveal', async () =>
   globalThis.window = { setTimeout, clearTimeout, open: () => popup };
   const hud = new SteamHud();
   const opening = hud.open(overlay, defaults);
+  for(let i=0;i<40&&!calls.some((call) => call[0]==='alpha');i++) await Promise.resolve();
   hud.close();
   await assert.rejects(opening, /closed/i);
-  assert.deepEqual(calls.filter((call) => call[0] === 'alpha'), [['alpha', 0]], 'A closed surface must never reveal again');
+  assert.equal(calls.some((call) => call[0] === 'alpha' && call[1] === 1),false,'A closed surface must never reveal again');
 });
 
 test('invalid screen geometry never reaches Steam native window methods', async () => {

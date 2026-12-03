@@ -12,7 +12,8 @@ FPS Overlay+ is a Millennium plugin that displays FPS and game ping over Steam g
 
 - An FPS failure or delayed response no longer hides ping or the entire HUD.
 - Separate FPS/ping status reporting; unavailable FPS is displayed as “— FPS”.
-- Corrected the window reveal order: Steam receives its geometry before showing the HUD.
+- The HUD fades in and out over 140 ms without sliding; its window opens at the selected position.
+- Settings use consistent short transitions, stationary dropdown fades and the Windows reduced-motion preference.
 - Unavailable bundled fonts use a fallback without disabling either counter.
 - The native DLL uses the current user's cache, avoiding Steam-folder write permissions.
 - Fixed ETW session collisions during updates and preservation of Windows access errors.
