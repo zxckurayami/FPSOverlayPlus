@@ -1,4 +1,4 @@
-<img width="256" height="256" alt="FPS Overlay+" src="https://raw.githubusercontent.com/zxckurayami/FPSOverlayPlus/main/logo/fps-overlay-plus-readme.png" />
+<img width="256" height="256" alt="FPS Overlay+" src="logo/fps-overlay-plus-readme.png" />
 
 # FPS Overlay+
 
