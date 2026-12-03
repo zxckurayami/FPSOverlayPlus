@@ -8,6 +8,12 @@ export interface Snapshot {
   messageKey?: TranslationKey;
   messageArgs?: TranslationParams;
   saving: boolean;
+  fps?: {
+    status: 'disabled' | 'waiting' | 'live' | 'error';
+    value?: number;
+    messageKey?: TranslationKey;
+    messageArgs?: TranslationParams;
+  };
   ping?: PingSample;
   game?: { appId: number; name: string; pid: number };
 }

@@ -24,7 +24,7 @@ try {
   }
   if (!ready) throw new Error('Preview did not become ready on port 4173');
 
-  for (const file of ['tests/ui-check.mjs', 'tests/hud-layout.mjs']) {
+  for (const file of ['tests/ui-check.mjs', 'tests/hud-layout.mjs', 'tests/hud-presentation.mjs']) {
     await new Promise((resolve, reject) => {
       const check = spawn(process.execPath, [file], {
         stdio: 'inherit', env: { ...process.env, FPS_TEST_BROWSER: executablePath },

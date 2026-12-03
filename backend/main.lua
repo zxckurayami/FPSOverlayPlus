@@ -23,6 +23,9 @@ unsigned int fps_start(unsigned int pid);
 void fps_stop(void);
 int fps_read(FpsSample* output);
 int MultiByteToWideChar(unsigned int codepage, unsigned long flags, const char* input, int length, wchar_t* output, int capacity);
+int WideCharToMultiByte(unsigned int codepage, unsigned long flags, const wchar_t* input, int length,
+    char* output, int capacity, const char* default_character, int* used_default_character);
+unsigned long GetEnvironmentVariableW(const wchar_t* name, wchar_t* output, unsigned long capacity);
 void* LoadLibraryExW(const wchar_t* path, void* file, unsigned long flags);
 int FreeLibrary(void* module);
 unsigned long GetLastError(void);
@@ -39,6 +42,25 @@ local function wide_utf8(value, kernel)
     local wide = ffi.new("wchar_t[?]", length + 1)
     if kernel.MultiByteToWideChar(65001, 8, value, #value, wide, length) == 0 then return nil end
     return wide
+end
+local function user_cache_directory(kernel)
+    -- Read the Windows environment as UTF-16. Lua's narrow getenv can corrupt
+    -- profile names outside the active Windows codepage.
+    local name = wide_utf8("LOCALAPPDATA", kernel)
+    local required = tonumber(kernel.GetEnvironmentVariableW(name, nil, 0))
+    if required == 0 or required > 32767 then return nil end
+    local wide = ffi.new("wchar_t[?]", required)
+    local length = tonumber(kernel.GetEnvironmentVariableW(name, wide, required))
+    if length == 0 or length >= required then return nil end
+    local count = kernel.WideCharToMultiByte(65001, 128, wide, length, nil, 0, nil, nil)
+    if count == 0 then return nil end
+    local encoded = ffi.new("char[?]", count)
+    if kernel.WideCharToMultiByte(65001, 128, wide, length, encoded, count, nil, nil) == 0 then return nil end
+    local path = ffi.string(encoded, count):gsub("/", "\\"):gsub("\\+$", "")
+    -- Only a rooted profile path is eligible; an invalid environment value
+    -- must never place an executable in the current working directory.
+    if not path:match("^%a:\\") and not path:match("^\\\\[^\\]+\\[^\\]+") then return nil end
+    return path .. "\\FPSOverlayPlus\\cache"
 end
 local function ensure_directory(path, kernel)
     local wide = wide_utf8(path, kernel)
@@ -79,8 +101,11 @@ local function load_native()
     local bytes = millennium.assets.read("assets/fps-native.dll")
     if not bytes then return false, "nativeMissing" end
     local kernel = ffi.load("kernel32")
-    local install = millennium.get_install_path():gsub("/", "\\"):gsub("\\+$", "")
-    local base = install .. "\\cache\\fps-overlay-plus"
+    local base = user_cache_directory(kernel)
+    if not base then
+        local install = millennium.get_install_path():gsub("/", "\\"):gsub("\\+$", "")
+        base = install .. "\\cache\\fps-overlay-plus"
+    end
     local ok, err = ensure_directory(base, kernel)
     if not ok then return false, "nativeLoadFailed", tostring(err) end
     -- Use a content-specific filename: Windows cannot overwrite a loaded DLL,

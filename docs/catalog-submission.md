@@ -1,6 +1,6 @@
 # Millennium catalog submission
 
-FPS Overlay+ 0.1.0 targets Windows 10/11 x64. The official catalog packs Starlight plugins on Linux with `starlight pack -o dist --release --source-commit <commit>`; it does not run the project's native build or npm preparation scripts.
+FPS Overlay+ 0.1.1 targets Windows 10/11 x64. The official catalog packs Starlight plugins on Linux with `starlight pack -o dist --release --source-commit <commit>`; it does not run the project's native build or npm preparation scripts.
 
 The repository therefore includes `assets/fps-native.dll`, its original PresentMon license at `assets/PresentMon-LICENSE.txt`, and `frontend/settings/style.generated.ts`. The native library is built from the public `native/` sources and the pinned PresentMon revision downloaded and verified by `tools/vendor-presentmon.mjs`. No service, driver, executable helper or library is injected into a game process. The DLL runs in Millennium's backend and uses Windows system DLLs with a statically linked MSVC runtime.
 

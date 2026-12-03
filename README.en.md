@@ -2,13 +2,22 @@
 
 # FPS Overlay+
 
-**Current version: 0.1.0**
+**Current version: 0.1.1**
 
 [Русский](README.md)
 
 FPS Overlay+ is a Millennium plugin that displays FPS and game ping over Steam games on Windows. The display appears without opening Shift+Tab, with separate controls for its fonts, colors, position and metrics.
 
-## Included in 0.1.0
+## Fixed in 0.1.1
+
+- An FPS failure or delayed response no longer hides ping or the entire HUD.
+- Separate FPS/ping status reporting; unavailable FPS is displayed as “— FPS”.
+- Corrected the window reveal order: Steam receives its geometry before showing the HUD.
+- Unavailable bundled fonts use a fallback without disabling either counter.
+- The native DLL uses the current user's cache, avoiding Steam-folder write permissions.
+- Fixed ETW session collisions during updates and preservation of Windows access errors.
+
+## Capabilities
 
 - Automatic detection of games launched through Steam, with no process name to enter.
 - FPS from PresentMon and ping from Steam network diagnostics, when the game supplies it.

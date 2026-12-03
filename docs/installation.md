@@ -54,7 +54,7 @@ powershell -NoProfile -File .\Enable-EtwAccess.ps1 -Apply -UserSid '<UserSid в�
 
 ### Другой компьютер
 
-В `.star` уже включены native DLL и четыре дополнительных шрифта. Пакет не содержит пути к конкретной установке Steam, папке игры или PID: процесс находится заново по данным Steam. Node.js, Visual Studio и установка шрифтов для готового пакета не нужны.
+В `.star` уже включены native DLL и четыре дополнительных шрифта. Пакет не содержит пути к конкретной установке Steam, папке игры или PID: процесс находится заново по данным Steam. Node.js, Visual Studio и установка шрифтов для готового пакета не нужны. Начиная с 0.1.1 DLL извлекается в `%LOCALAPPDATA%\FPSOverlayPlus\cache`, поэтому право записи в папку Steam для неё не требуется.
 
 На другом ПК установите Millennium, включите Steam Overlay и повторите проверку ETW для пользователя этого ПК. Членство в локальной группе не переносится вместе с пакетом. Настройки хранятся в Millennium на текущем устройстве.
 
@@ -67,6 +67,7 @@ powershell -NoProfile -File .\Enable-EtwAccess.ps1 -Apply -UserSid '<UserSid в�
 | Игра не определена | Запуск через Steam; в библиотеке объект должен быть игрой, не программой или сторонним ярлыком. |
 | Ожидание оверлея | Работает ли обычный Shift+Tab в этой игре; включён ли Steam Overlay в её свойствах. |
 | Ошибка ETW / код 5 | Права Performance Log Users и новый вход в Windows после их выдачи. |
+| Пинг работает, FPS показывает «—» | Прочитайте отдельный статус FPS. В 0.1.1 отказ FPS не отключает пинг; «Ожидание кадров» означает, что свежих кадров ещё нет. |
 | FPS появился не сразу | Дождитесь появления кадров игры; процесс и игровое окно могут появиться после лаунчера. |
 | Вместо пинга «—» | Нужны активное соединение и поддерживаемая сетевая диагностика игры. В меню или без свежих данных это ожидаемо. |
 | Индикатор временно не виден | Проверьте включение, временное скрытие и выбор FPS/пинга в настройках плагина. |
@@ -125,7 +126,7 @@ Permission details: [Microsoft StartTraceW](https://learn.microsoft.com/en-us/wi
 
 ### Another PC
 
-The `.star` includes its native DLL and four additional fonts. It contains no fixed Steam folder, game path or PID; the game process is discovered from Steam on each PC. Node.js, Visual Studio and font installation are unnecessary for the ready-made package.
+The `.star` includes its native DLL and four additional fonts. It contains no fixed Steam folder, game path or PID; the game process is discovered from Steam on each PC. Node.js, Visual Studio and font installation are unnecessary for the ready-made package. Since 0.1.1 the DLL is extracted to `%LOCALAPPDATA%\FPSOverlayPlus\cache`, so it does not require write access to Steam's installation folder.
 
 On another PC, install Millennium, enable Steam Overlay and check ETW access for that PC’s user account. Local Windows group membership is not transferred with the plugin. Settings are stored by Millennium on the current device.
 
@@ -138,6 +139,7 @@ The display uses a Steam Overlay window rather than injecting a DLL into the gam
 | No game detected | Launch through Steam; the library entry must be a game, not an application or non-Steam shortcut. |
 | Waiting for overlay | Test normal Shift+Tab in the game and check Steam Overlay in its properties. |
 | ETW access error / code 5 | Check Performance Log Users membership and sign back into Windows after granting it. |
+| Ping works; FPS shows “—” | Read the separate FPS status. In 0.1.1 an FPS failure leaves ping available; “Waiting for frames” means no fresh frames are available yet. |
 | FPS takes time to appear | Wait for the game to present frames; a launcher may appear before the actual game process. |
 | Ping shows “—” | An active connection and supported game diagnostics are required. This is expected in menus or without fresh data. |
 | Display is hidden | Check the main enable switch, temporary hiding, and the FPS/ping switches. |

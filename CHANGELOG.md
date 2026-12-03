@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.1 — 2026-12-03
+
+### Русский
+
+- Ошибка, ожидание запуска или зависший ответ FPS больше не скрывают пинг и весь HUD. Запуск и чтение FPS отделены от обновления окна.
+- Исправлены гонки при повторном запуске, смене игры и смене её PID: запоздалый ответ не останавливает новый сборщик.
+- Статусы FPS и пинга отображаются отдельно. Пинг больше не маскирует отсутствие кадров статусом «работает»; вместо пустого FPS показан прочерк.
+- При появлении окно ждёт готовности Steam API и доставки размеров. Закрытие отменяет отложенный показ предыдущего окна.
+- Индикатор подстраивается под фактическую область окна при DPI 125–200% и последующих изменениях размера. Обновление цифр не вызывает изменение размеров.
+- Ошибка загрузки встроенного шрифта сохраняет запасной шрифт; успешная поздняя загрузка пересчитывает размещение.
+- Кеш DLL перенесён в `%LOCALAPPDATA%\FPSOverlayPlus\cache`; права записи в папку установки Steam больше не нужны. Unicode-пути и проверка точных байтов сохранены.
+- Устранён конфликт ETW-сессий между загруженными сборками DLL. Исходная ошибка доступа Windows больше не заменяется другим кодом.
+- Добавлены регрессии отказов и зависаний FPS, повторного показа, масштабирования, недоступных шрифтов и отдельных статусов на двух языках.
+- Предпросмотр исключает папки сборки и артефактов из наблюдения за файлами, предотвращая сбой `EBUSY` при параллельной упаковке.
+
+### English
+
+- FPS startup failures, waiting states and stalled responses no longer hide ping or the whole HUD. FPS startup and reads run independently of display updates.
+- Fixed retry, game-switch and PID-change races: late responses cannot stop a replacement collector.
+- Separate FPS and ping statuses prevent live ping from masking missing frames. Unavailable FPS shows a dash instead of an empty display.
+- Window presentation waits for the Steam bridge and delivered geometry. Closing cancels the previous window's pending reveal.
+- The HUD fits the actual window viewport at 125–200% DPI and after subsequent resize events. Numeric updates do not resize the window.
+- Bundled-font failures retain a fallback; a later successful load updates layout.
+- The DLL cache now uses `%LOCALAPPDATA%\FPSOverlayPlus\cache`, removing the need to write to Steam's installation folder. Unicode paths and exact-byte checks are retained.
+- Fixed ETW session collisions between loaded DLL builds and preservation of the original Windows access error.
+- Added failure/stall, repeated-reveal, scaling, font-fallback and bilingual metric-status regressions.
+- Preview file watching excludes build artifacts, preventing `EBUSY` during parallel packaging.
+
+FPS still requires Windows ETW permission; an access failure is reported without disabling ping. Numeric ping depends on game-provided Steam diagnostics. A successful test of 0.1.1 on the reported second device is still pending.
+
 ## 0.1.0 — 2026-12-01
 
 Первый публичный выпуск. / First public release.

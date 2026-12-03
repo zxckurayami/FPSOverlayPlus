@@ -6,6 +6,7 @@ import { languages, translate, type Language, type TranslationKey } from '../i18
 import type { SettingsController } from '../runtime/types';
 import css from './style.generated';
 import { Select } from './Select';
+import { version } from '../version';
 
 const sections = ['general', 'appearance', 'position', 'ping', 'presets', 'language', 'about'] as const;
 type Section = typeof sections[number];
@@ -72,7 +73,7 @@ export function SettingsPage({ controller }: { controller: SettingsController })
     <aside className="fps-sidebar">
       <div className="fps-brand"><span className="fps-brand-icon" aria-hidden="true">F<span>+</span></span><div>FPS Overlay+</div></div>
       <nav aria-label={t('nav.label')}>{sections.map((item) => <button key={item} className={section === item ? 'active' : ''} aria-current={section === item ? 'page' : undefined} onClick={() => setSection(item)}>{t(`nav.${item}`)}</button>)}</nav>
-      <div className="fps-sidebar-footer">{t('common.version', { version: '0.1.0' })}</div>
+      <div className="fps-sidebar-footer">{t('common.version', { version })}</div>
     </aside>
     <div className="fps-workspace">
       <header className="fps-page-header"><div><p>FPS Overlay+</p><h1>{t(`nav.${section}`)}</h1></div><span className="fps-save-state" role="status">{t(state.saving ? 'common.saving' : 'common.saved')}</span></header>
@@ -91,7 +92,12 @@ export function SettingsPage({ controller }: { controller: SettingsController })
               <p className="fps-hint">{t('general.gameHint')}</p>
               <Select label={t('general.refresh')} value={s.updateMs} options={refreshIntervals.map((interval) => ({ value: interval, label: `${interval} ${t('common.ms')}` }))} onChange={(updateMs) => set({ updateMs })} />
             </Group>
-            <div className={`fps-runtime fps-runtime-${state.phase}`} role="status"><span className="fps-status-dot" aria-hidden="true" /><div><strong>{t(statusHeading)}</strong><p>{statusMessage}</p>{state.phase === 'error' && <button onClick={controller.retry}>{t('general.retry')}</button>}</div></div>
+            <div className={`fps-runtime fps-runtime-${state.phase}`} role="status"><span className="fps-status-dot" aria-hidden="true" /><div><strong>{t(statusHeading)}</strong><p>{statusMessage}</p>
+              {state.fps && <dl className="fps-metric-status">
+                {s.showFps && <div><dt>FPS</dt><dd>{t(`fps.status.${state.fps.status}`)}</dd></div>}
+                {s.pingEnabled && <div><dt>{t('ping.label')}</dt><dd>{t(`ping.status.${pingStatus}`)}{pingStatus === 'live' && state.ping?.value !== undefined ? ` · ${Math.round(state.ping.value)} ${t('common.ms')}` : ''}</dd></div>}
+              </dl>}
+              {state.phase === 'error' && <button onClick={controller.retry}>{t('general.retry')}</button>}</div></div>
           </>}
           {section === 'appearance' && <>
             <Group title={t('appearance.text')}>
@@ -153,7 +159,7 @@ export function SettingsPage({ controller }: { controller: SettingsController })
           </Group>}
           {section === 'about' && <>
             <div className="fps-about-brand">FPS Overlay<span>+</span></div>
-            <Group title={t('common.version', { version: '0.1.0' })}><p>{t('about.description')}</p><p>{t('about.frames')}</p></Group>
+            <Group title={t('common.version', { version })}><p>{t('about.description')}</p><p>{t('about.frames')}</p></Group>
             <Group title={t('about.operation')}><p>{t('about.refresh')}</p><p>{t('about.overlay')}</p></Group>
             <p className="fps-hint">{t('about.measurement')}</p>
           </>}

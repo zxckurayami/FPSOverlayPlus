@@ -36,6 +36,18 @@ static_assert(offsetof(FpsSample, fps) == 16 && offsetof(FpsSample, working_set_
 namespace {
 std::mutex api_mutex;
 
+std::wstring collector_module_name() {
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&api_mutex), &module)) return L"fps-native";
+    std::vector<wchar_t> path(32768);
+    const DWORD length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+    if (!length || length >= path.size()) return L"fps-native";
+    const std::wstring image(path.data(), length);
+    const auto separator = image.find_last_of(L"\\/");
+    return image.substr(separator == std::wstring::npos ? 0 : separator + 1);
+}
+
 bool excluded(const std::wstring& name) {
     std::wstring normalized(name);
     std::transform(normalized.begin(), normalized.end(), normalized.begin(), towlower);
@@ -159,6 +171,7 @@ BOOL CALLBACK collect_game_window(HWND window, LPARAM parameter) {
 struct Collector {
     DWORD pid;
     HANDLE process;
+    DWORD process_error = ERROR_SUCCESS;
     std::atomic<ULONGLONG> lease{GetTickCount64()};
     HANDLE stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::thread owner;
@@ -168,7 +181,11 @@ struct Collector {
     ULONG result = ERROR_IO_PENDING;
     FpsSample sample{};
 
-    explicit Collector(DWORD target) : pid(target), process(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, target)) { sample.pid = target; }
+    explicit Collector(DWORD target) : pid(target), process(nullptr) {
+        process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, target);
+        if (!process) process_error = GetLastError();
+        sample.pid = target;
+    }
     ~Collector() { stop(); if (stop_event) CloseHandle(stop_event); if (process) CloseHandle(process); }
     void stop() { if (stop_event) SetEvent(stop_event); if (owner.joinable()) owner.join(); }
 
@@ -197,7 +214,13 @@ struct Collector {
         consumer.AddTrackedProcessForFiltering(pid);
         PMTraceSession session;
         session.mPMConsumer = &consumer;
-        const std::wstring name = L"FPSOverlayPlus-" + std::to_wstring(GetCurrentProcessId());
+        // Multiple content-addressed DLL builds can coexist during an update.
+        // Each image owns a deterministic, descriptive name. The runtime cache
+        // filename includes the DLL's content identity, so a newer loaded build
+        // cannot collide with an older one in the same backend process. Never
+        // terminate an existing session or create random orphan-session names.
+        const std::wstring name = L"FPSOverlayPlus-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+            collector_module_name();
         const ULONG start_result = session.Start(nullptr, name.c_str());
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -316,7 +339,7 @@ extern "C" __declspec(dllexport) unsigned int fps_start(unsigned int pid) {
     if (pid == 0 || pid == GetCurrentProcessId()) return ERROR_INVALID_PARAMETER;
     active = std::make_unique<Collector>(pid);
     if (!active->stop_event) { active.reset(); return ERROR_NOT_ENOUGH_MEMORY; }
-    if (!active->process) { const DWORD error = GetLastError(); active.reset(); return error ? error : ERROR_INVALID_PARAMETER; }
+    if (!active->process) { const DWORD error = active->process_error; active.reset(); return error ? error : ERROR_INVALID_PARAMETER; }
     Collector* collector = active.get();
     active->owner = std::thread([collector] { collector->run(); });
     std::unique_lock<std::mutex> sample_lock(active->mutex);

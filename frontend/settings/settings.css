@@ -46,3 +46,7 @@
 .fps-languages button>svg{display:block;flex-shrink:0;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
 .fps-languages button[aria-pressed=true]>svg{visibility:visible}
 .fps-preview-fps,.fps-preview-ping{display:block;flex-shrink:0;line-height:1.2}
+.fps-metric-status{margin:12px 0 0;padding-top:8px;border-top:1px solid var(--fps-border);font-size:11px}
+.fps-metric-status>div{display:flex;justify-content:space-between;gap:12px;margin:4px 0}
+.fps-metric-status dt{color:var(--fps-muted)}
+.fps-metric-status dd{margin:0;text-align:right;overflow-wrap:anywhere}

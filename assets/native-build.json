@@ -2,11 +2,11 @@
   "platform": "windows-x64",
   "build": "MSVC Release /O2 /MT; npm run build:native",
   "presentmonRevision": "8170aab2b770556b0c4a190602c4448b0cda4a47",
-  "sha256": "ccd88ec2bc79ca3b175f5e20fcb5d9538b99210af49aa4ea3c5b0ef91d4f250f",
+  "sha256": "97e1810d47b6f8847b2e9505f70b619fb57a36761f3f935db142d47ce8c4db8d",
   "licenseSha256": "4c949341b1893c8c6ad82f7fb4eedf622cd1fd9c22a9af8f19b2dac19d1947b6",
   "sourceHashes": {
     "native/CMakeLists.txt": "04620a35fd3d5a12bd13768c377fdec94d2a04c69669c1c14a2d0bd0aa92cc7d",
-    "native/collector.cpp": "f88b5b7e3c62a0a5a7cefb20b23ab892db373a7c02a453a216cee7e3b8ca47a8",
+    "native/collector.cpp": "5358d9b07de4fe53d63e0dc30eac8fbab11ae19c47107f81478ba3ad858fdaed",
     "native/frame-window.hpp": "2f9b151a126102695bd52174339e1bd6873a40c612b7e027846ccec98c7a91bc",
     "tools/build-native.ps1": "e3da3470242aba8106aeaf1268dc6bfa946df380645993ee1ec16706046e95cc",
     "tools/catalog-assets.mjs": "08abd141a029c7825c96365aa459a6dd86eed6f8a74ecce3b4b28c3ce040419e",

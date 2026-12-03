@@ -107,8 +107,48 @@ class Sample(ctypes.Structure):
                 ("fps", ctypes.c_double), ("age_ms", ctypes.c_double),
                 ("cpu_ms", ctypes.c_double), ("working_set", ctypes.c_ulonglong)]
 
+
+def independent_collectors_smoke():
+    """Distinct loaded builds must not share or stop each other's ETW session."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.FreeLibrary.argtypes = [win.HMODULE]
+    kernel.FreeLibrary.restype = win.BOOL
+    with tempfile.TemporaryDirectory(prefix="fps-independent-collectors-") as temp:
+        libraries = []
+        try:
+            for index in range(2):
+                path = Path(temp) / f"fps-native-independent-{index}.dll"
+                shutil.copyfile(dll_path, path)
+                library = ctypes.CDLL(str(path), winmode=0x800)
+                library.fps_start.argtypes = [win.UINT]
+                library.fps_start.restype = win.UINT
+                library.fps_stop.argtypes = []
+                library.fps_stop.restype = None
+                library.fps_read.argtypes = [ctypes.POINTER(Sample)]
+                library.fps_read.restype = ctypes.c_int
+                libraries.append(library)
+            results = [library.fps_start(os.getppid()) for library in libraries]
+            assert all(code in (0, 5) for code in results), f"Independent ETW session failed: {results}"
+            assert results[0] == results[1], f"Independent ETW access differed: {results}"
+            libraries[0].fps_stop()
+            remaining = Sample()
+            assert libraries[1].fps_read(ctypes.byref(remaining)) == 1
+            if results[1] == 0:
+                assert remaining.pid == os.getppid() and remaining.status in (1, 2, 3), \
+                    "Stopping one build stopped another build's capture"
+            else:
+                assert remaining.status == 4 and remaining.error == 5
+            return {"start_results": results, "independent_stop": "passed"}
+        finally:
+            for library in reversed(libraries):
+                library.fps_stop()
+            for library in libraries:
+                kernel.FreeLibrary(library._handle)
+
+
 imports = native_imports(dll_path)
 relocation = alternate_install_smoke()
+independent = independent_collectors_smoke()
 native = ctypes.CDLL(str(dll_path), winmode=0x800)
 native.fps_start.argtypes = [win.UINT]
 native.fps_start.restype = win.UINT
@@ -119,6 +159,16 @@ native.fps_find_game_process.restype = win.UINT
 native.fps_read.argtypes = [ctypes.POINTER(Sample)]
 assert native.fps_start(0) == 87
 assert native.fps_start(os.getpid()) == 87
+kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel.OpenProcess.argtypes = [win.DWORD, win.BOOL, win.DWORD]
+kernel.OpenProcess.restype = win.HANDLE
+protected = kernel.OpenProcess(0x100000 | 0x1000, False, 4)  # Same limited query/synchronize access as the collector.
+process_error = ctypes.get_last_error() if not protected else 0
+if not protected:
+    assert native.fps_start(4) == process_error, "The original OpenProcess error was overwritten"
+else:
+    kernel.CloseHandle.argtypes = [win.HANDLE]
+    kernel.CloseHandle(protected)
 assert native.fps_find_process("fps-overlay-nonexistent.exe") == 0
 assert native.fps_find_process("STEAM.EXE") == 0
 assert native.fps_find_game_process("C:\\", 0) == 0
@@ -136,6 +186,8 @@ for _ in range(10):
     native.fps_read(ctypes.byref(sample))
     assert sample.status == 0
 print(json.dumps({"abi_bytes": ctypes.sizeof(Sample), "invalid_pid": "passed", "process_filter": "passed",
+                  "open_process_error": process_error,
                   "stop_idempotence": "passed", "etw_start_result": result,
                   "architecture": "x64", "imports": imports, "alternate_unicode_install": relocation,
+                  "independent_collectors": independent,
                   "real_game_fps_tested": False}))
