@@ -1,7 +1,7 @@
 [plugin]
 id = "com.fps-overlay-plus"
 name = "FPS Overlay+"
-version = "0.1.0"
+version = "0.1.1"
 author = "FPS Overlay+ contributors"
 description = "Customizable FPS and game ping overlay for Steam games."
 
