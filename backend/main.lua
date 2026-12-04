@@ -7,6 +7,8 @@ local active_pid = 0
 local active_app_id = 0
 local active_folder = nil
 local last_error = 0
+local last_start_error = 0
+local last_start_stage = "unknown"
 ffi.cdef[[
 typedef struct {
     unsigned int pid;
@@ -18,8 +20,16 @@ typedef struct {
     double collector_cpu_ms;
     unsigned long long working_set_bytes;
 } FpsSample;
+typedef struct {
+    unsigned int state, error, token_has_group, is_group_member, elevated;
+    unsigned int auto_attempted, setup_state, setup_error;
+    wchar_t user_sid[192];
+} FpsAccessStatus;
 unsigned int fps_find_game_process(const wchar_t* install_directory, unsigned int preferred_pid);
 unsigned int fps_start(unsigned int pid);
+unsigned int fps_get_last_start_stage(void);
+int fps_get_access_status(FpsAccessStatus* output);
+unsigned int fps_request_access_setup(unsigned int automatic);
 void fps_stop(void);
 int fps_read(FpsSample* output);
 int MultiByteToWideChar(unsigned int codepage, unsigned long flags, const char* input, int length, wchar_t* output, int capacity);
@@ -139,6 +149,64 @@ local function reset_capture()
     if native then native.fps_stop() end
     active_pid = 0; active_app_id = 0; active_folder = nil; last_error = 0
 end
+local function access_status()
+    if ffi.os ~= "Windows" or ffi.arch ~= "x64" then return {state="unsupported",error=50,autoAttempted=false,setupState="idle",setupError=0} end
+    local loaded, reason, detail = load_native()
+    if not loaded then return {state="unknown",error=0,reason=reason,detail=detail,autoAttempted=false,setupState="idle",setupError=0} end
+    local output = ffi.new("FpsAccessStatus[1]")
+    local ok, result = pcall(function() return native.fps_get_access_status(output) end)
+    if not ok or result == 0 then return {state="unknown",error=1,autoAttempted=false,setupState="idle",setupError=0} end
+    local value = output[0]
+    local sid = {}
+    for i = 0, 191 do
+        local character = tonumber(value.user_sid[i])
+        if character == 0 then break end
+        if character > 127 then return {state="unknown",error=1337,autoAttempted=false,setupState="idle",setupError=0} end
+        sid[#sid+1] = string.char(character)
+    end
+    local states = {[0]="unknown",[1]="ready",[2]="setupRequired",[3]="restartRequired",[4]="unsupported"}
+    local setup = {[0]="idle",[1]="prompting",[2]="running",[3]="complete",[4]="cancelled",[5]="failed"}
+    return {state=states[tonumber(value.state)] or "unknown",error=tonumber(value.error),userSid=table.concat(sid),
+        tokenHasGroup=value.token_has_group ~= 0,isGroupMember=value.is_group_member ~= 0,elevated=value.elevated ~= 0,
+        autoAttempted=value.auto_attempted ~= 0,setupState=setup[tonumber(value.setup_state)] or "idle",setupError=tonumber(value.setup_error)}
+end
+---@ffi
+---@return string
+function get_access_status()
+    return json.encode(access_status())
+end
+local function request_access(automatic)
+    if automatic then
+        local settings = millennium.config.get("settings") or {}
+        if settings.enabled ~= true or settings.hidden == true or settings.showFps == false or active_pid ~= 0 then
+            return {state="notNeeded",error=0}
+        end
+        -- Process ACL failures are not ETW permission failures. An automatic
+        -- request after a failed start is eligible only for ETW access denied.
+        if last_start_error ~= 0 and not (last_start_error == 5 and last_start_stage == "etw") then
+            return {state="notNeeded",error=last_start_error,stage=last_start_stage}
+        end
+    end
+    local before = access_status()
+    if before.state ~= "setupRequired" then
+        return {state=(before.state == "ready" or before.state == "restartRequired") and "notNeeded" or "failed",error=before.error,reason=before.reason}
+    end
+    local ok, code = pcall(function() return native.fps_request_access_setup(automatic and 1 or 0) end)
+    if not ok then return {state="failed",error=1} end
+    local after = access_status()
+    local results = {[0]="launched",[1]="notNeeded",[2]="alreadyAttempted",[3]="running",[4]="failed"}
+    return {state=results[tonumber(code)] or "failed",error=after.setupError or after.error or 0,autoAttempted=after.autoAttempted}
+end
+---@ffi
+---@return string
+function auto_request_access_setup()
+    return json.encode(request_access(true))
+end
+---@ffi
+---@return string
+function request_access_setup()
+    return json.encode(request_access(false))
+end
 ---@ffi
 ---@return string
 function get_settings()
@@ -200,11 +268,13 @@ function start_counter(install_folder, app_id, expected_pid)
     if pid ~= expected_pid then return json.encode({ok=false, waiting=true}) end
     if active_pid ~= pid or active_app_id ~= app_id then
         last_error = tonumber(native.fps_start(pid))
+        last_start_error = last_error
+        last_start_stage = ({[1]="process",[2]="etw"})[tonumber(native.fps_get_last_start_stage())] or "unknown"
         active_pid = last_error == 0 and pid or 0
         active_app_id = last_error == 0 and app_id or 0
         active_folder = last_error == 0 and install_folder or nil
     end
-    return json.encode({ok=last_error == 0, error=last_error, pid=pid})
+    return json.encode({ok=last_error == 0, error=last_error, pid=pid, stage=last_start_stage})
 end
 ---@ffi
 ---@return string

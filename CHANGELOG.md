@@ -2,6 +2,19 @@
 
 ## 0.1.1 — 2026-12-03
 
+### Автоматическая настройка и запуск / Automatic setup and startup — 2026-12-04
+
+- FPS включён по умолчанию при новой установке; сохранённое отключение остаётся в силе.
+- Добавлены автоматическая проверка доступа Windows и однократная первичная настройка через стандартный запрос UAC. После выдачи доступа плагин просит перезагрузить устройство, только если это необходимо. Ручные команды и дополнительные файлы не нужны.
+- Отмена запроса не приводит к повторным запросам при каждом запуске. Повторная попытка доступна в сообщении плагина. Настройка применяется к игровой учётной записи, даже если UAC подтверждает другой администратор.
+- Ошибки на русском и английском объясняют следующий шаг; технические подробности можно раскрыть отдельно. Отказ доступа к процессу игры отличается от отсутствия права на измерение FPS.
+- Необязательные уведомления Steam и временные ошибки обнаружения/открытия оверлея больше не останавливают автоматический запуск навсегда.
+- FPS is enabled by default on new installations; an existing saved disabled state is preserved.
+- Added automatic Windows access checks and one-time setup through the standard UAC prompt. A restart is requested only when needed after access is granted. No manual commands or additional files are required.
+- Cancelling the prompt does not trigger repeated prompts on each launch. Retry is available in the status message. Setup targets the gaming account even when a different administrator approves UAC.
+- English and Russian errors explain the next step, with expandable technical details. Game-process access failures are distinguished from FPS measurement permission failures.
+- Missing optional Steam notifications and transient overlay discovery/window errors no longer permanently stop automatic startup.
+
 ### Патч анимаций / Animation patch — 2026-12-03
 
 Номер версии сохранён: 0.1.1. / Plugin version remains 0.1.1.

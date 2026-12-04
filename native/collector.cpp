@@ -35,6 +35,7 @@ static_assert(offsetof(FpsSample, fps) == 16 && offsetof(FpsSample, working_set_
 
 namespace {
 std::mutex api_mutex;
+std::atomic<unsigned> last_start_stage{0};
 
 std::wstring collector_module_name() {
     HMODULE module = nullptr;
@@ -335,17 +336,21 @@ extern "C" __declspec(dllexport) unsigned int fps_find_process(const wchar_t* na
 
 extern "C" __declspec(dllexport) unsigned int fps_start(unsigned int pid) {
     std::lock_guard<std::mutex> lock(api_mutex);
+    last_start_stage = 1; // Target process validation, before any ETW request.
     active.reset();
     if (pid == 0 || pid == GetCurrentProcessId()) return ERROR_INVALID_PARAMETER;
     active = std::make_unique<Collector>(pid);
     if (!active->stop_event) { active.reset(); return ERROR_NOT_ENOUGH_MEMORY; }
     if (!active->process) { const DWORD error = active->process_error; active.reset(); return error ? error : ERROR_INVALID_PARAMETER; }
+    last_start_stage = 2;
     Collector* collector = active.get();
     active->owner = std::thread([collector] { collector->run(); });
     std::unique_lock<std::mutex> sample_lock(active->mutex);
     if (!active->initialized.wait_for(sample_lock, std::chrono::seconds(5), [collector] { return collector->ready; })) return ERROR_TIMEOUT;
     return active->result;
 }
+
+extern "C" __declspec(dllexport) unsigned int fps_get_last_start_stage() { return last_start_stage.load(); }
 
 extern "C" __declspec(dllexport) unsigned int fps_find_game_process(const wchar_t* folder, unsigned int preferred_pid) {
     InstallDirectory directory;
@@ -393,3 +398,5 @@ extern "C" __declspec(dllexport) int fps_read(FpsSample* output) {
     *output = active->sample;
     return 1;
 }
+
+#include "etw-access.hpp"

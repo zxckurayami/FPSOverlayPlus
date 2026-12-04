@@ -1,11 +1,18 @@
-import { definePlugin } from 'millennium';
+import { definePlugin, toaster } from 'millennium';
 import { SettingsPage } from './settings/SettingsPage';
 import { CounterController } from './runtime/controller';
 import { installContextMenuAnchorFix } from './runtime/context-menu';
 import { version } from './version';
 
 export default definePlugin(() => {
-  const controller = new CounterController();
+  const noticeWindow = window as Window & { __fpsOverlayPlusRestartNotice?: boolean };
+  const controller = new CounterController(undefined, (body) => {
+    if (noticeWindow.__fpsOverlayPlusRestartNotice) return;
+    try {
+      toaster.toast({ title: 'FPS Overlay+', body, duration: 12000, playSound: false, showToast: true });
+      noticeWindow.__fpsOverlayPlusRestartNotice = true;
+    } catch { /* The persistent instruction remains available in settings. */ }
+  });
   const removeMenuFix = installContextMenuAnchorFix();
   void controller.initialize();
   const props = {

@@ -32,9 +32,16 @@ test('translated runtime messages keep exact technical values and localized meas
   assert.equal(translate('en', 'common.ms'), 'ms');
   assert.equal(translate('ru', 'common.ms'), 'мс');
   for (const language of languages) {
-    assert.ok(translate(language, 'status.startFailed', { code: 0 }).endsWith('Windows 0'), 'Zero is a valid error code value');
     const detail = 'DXGI $& {other}';
-    assert.ok(translate(language, 'status.unexpected', { detail }).endsWith(detail), 'Replacement text remains literal');
+    assert.ok(translate(language, 'common.version', { version: detail }).endsWith(detail), 'Replacement text remains literal');
+    assert.ok(translate(language, 'common.version', { version: 0 }).endsWith('0'), 'Zero is a valid substitution value');
+    assert.doesNotMatch(translate(language, 'status.startFailed', { code: 0 }), /Windows 0/, 'Primary status keeps the code in the technical details');
+    assert.doesNotMatch(translate(language, 'status.unexpected', { detail }), /DXGI/, 'Primary status does not append raw transport errors');
+    for (const key of ['access.details','access.code','access.stage.process','access.stage.etw','access.stage.unknown',
+      'status.permissionSetupRequired','status.permissionRestartRequired','status.permissionSetupRunning',
+      'status.permissionSetupCancelled','status.permissionSetupFailed','status.permissionCheckFailed','status.processDenied']) {
+      assert.ok(translate(language,key).trim(), `${language} ${key} is localized`);
+    }
     for (const key of Object.keys(translations[language])) {
       const params = Object.fromEntries(placeholders(translations[language][key]).map((name) => [name, name === 'code' ? 5 : 'value']));
       assert.deepEqual(placeholders(translate(language, key, params)), [], `${language} ${key} leaves no unresolved field`);

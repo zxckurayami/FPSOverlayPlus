@@ -15,12 +15,19 @@ test('untrusted saved configuration cannot inject CSS or paths', () => {
   assert.equal('unknown' in settings, false);
 });
 test('invalid persisted types and unbounded values are contained', () => {
-  const settings = normalize({ enabled: 'true', fontSize: 1e12, opacity: -100, offsetY: NaN, letterSpacing: Infinity });
-  assert.equal(settings.enabled, false);
+  const settings = normalize({ enabled: 'false', fontSize: 1e12, opacity: -100, offsetY: NaN, letterSpacing: Infinity });
+  assert.equal(settings.enabled, defaults.enabled);
   assert.equal(settings.fontSize, 64);
   assert.equal(settings.opacity, 0.15);
   assert.equal(settings.offsetY, defaults.offsetY);
   assert.equal(settings.letterSpacing, defaults.letterSpacing);
+});
+
+test('new installations start enabled while saved boolean choices remain unchanged', () => {
+  assert.equal(defaults.enabled,true);
+  assert.equal(normalize({}).enabled,true);
+  assert.equal(normalize({enabled:false}).enabled,false);
+  assert.equal(normalize({enabled:true}).enabled,true);
 });
 
 test('refresh defaults and migrated settings use milliseconds without losing appearance', () => {

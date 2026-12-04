@@ -10,6 +10,8 @@ FPS Overlay+ is a Millennium plugin that displays FPS and game ping over Steam g
 
 ## Fixed in 0.1.1
 
+- FPS is enabled on new installations. The plugin checks access automatically, starts a one-time setup through the Windows prompt when needed, and tells you if a restart is required.
+- Errors explain the next action, with technical codes in expandable details. Temporary Steam failures no longer permanently stop automatic counter startup.
 - An FPS failure or delayed response no longer hides ping or the entire HUD.
 - Separate FPS/ping status reporting; unavailable FPS is displayed as “— FPS”.
 - The HUD fades in and out over 140 ms without sliding; its window opens at the selected position.
@@ -49,11 +51,11 @@ Plugin package: **[fps-overlay-plus.star](https://github.com/zxckurayami/FPSOver
 Requires **Windows 10/11 x64**, Steam, [Millennium](https://steambrew.app/) with `.star` package support and Steam Overlay enabled for the game.
 
 1. Download `fps-overlay-plus.star` and place it in `<Steam folder>/millennium/plugins/`.
-2. Enable FPS Overlay+ in Millennium’s plugin settings, then open **Configure**.
-3. Enable the display and launch a game through Steam. To show ping, enable it separately in the **Ping** tab.
-4. If FPS reports an access error, grant your Windows account ETW access using the [instructions](docs/installation.md#fps-access).
+2. Enable FPS Overlay+ in Millennium’s plugin settings.
+3. Approve the Windows prompt on first use if it appears. Restart your device if requested, then launch a game through Steam. FPS is already enabled on new installations.
+4. Enable ping separately in the **Ping** tab. You can change the counter's settings at any time.
 
-Run Steam normally. Adding the Windows account to **Performance Log Users** is a one-time administrator action; sign out of Windows and sign back in afterwards.
+No manual setup commands are needed. Run Steam normally. A cancelled Windows prompt is not repeated on every game launch; setup can be retried from the status message when needed.
 
 Installation, moving to another PC and troubleshooting: [docs/installation.md](docs/installation.md#english).
 

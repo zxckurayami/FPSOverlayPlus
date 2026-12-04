@@ -50,6 +50,16 @@
 .fps-metric-status>div{display:flex;justify-content:space-between;gap:12px;margin:4px 0}
 .fps-metric-status dt{color:var(--fps-muted)}
 .fps-metric-status dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.fps-runtime>div{min-width:0;flex:1}
+.fps-runtime-details{margin-top:12px;border-top:1px solid var(--fps-border);padding-top:8px;color:var(--fps-muted);font-size:11px}
+.fps-runtime-details summary{cursor:pointer;line-height:24px;overflow-wrap:anywhere;border-radius:2px}
+.fps-runtime-details summary:hover{color:var(--fps-text)}
+.fps-runtime-details summary:focus-visible{outline:2px solid #e4e4e4;outline-offset:3px}
+.fps-runtime-details dl{margin:8px 0 0}
+.fps-runtime-details dl>div{margin:7px 0}
+.fps-runtime-details dt{color:var(--fps-muted)}
+.fps-runtime-details dd{margin:2px 0 0;color:#c9c9c9;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.fps-runtime button:disabled{opacity:.55}
 
 /* Short state feedback; layout, focus rings and number updates remain immediate. */
 .fps-settings{--fps-motion-fast:120ms;--fps-motion-ease:cubic-bezier(.2,0,0,1)}

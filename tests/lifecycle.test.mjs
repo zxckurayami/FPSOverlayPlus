@@ -6,8 +6,8 @@ const uri = (source) => `data:text/javascript;base64,${Buffer.from(source).toStr
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const configUrl = uri(transpile(await readFile(new URL('../frontend/config.ts', import.meta.url), 'utf8')));
 const i18nUrl = uri(transpile(await readFile(new URL('../frontend/i18n.ts', import.meta.url), 'utf8')));
-const hudUrl = uri(`export class SteamHud { matches(info){return globalThis.hudOpened?.unPID===info.unPID && globalThis.hudOpened?.nBrowserID===info.nBrowserID} async open(info){globalThis.hudOpened=info} apply(){globalThis.hudApplies++} render(value,settings,ping){globalThis.hudValue=value;globalThis.hudPing=ping} close(){globalThis.hudClosed=true;globalThis.hudOpened=undefined} }`);
-const gamesUrl = uri(`export class SteamGames { list(){globalThis.gameLists++;return globalThis.runningGames} mainAppId(){return 730} async installFolder(){globalThis.installFolderReads++;return globalThis.installFolder();} cancel(){} }`);
+const hudUrl = uri(`export class SteamHud { matches(info){return globalThis.hudOpened?.unPID===info.unPID && globalThis.hudOpened?.nBrowserID===info.nBrowserID} async open(info){globalThis.hudOpenCalls++;await globalThis.openHud(info);globalThis.hudOpened=info} apply(){globalThis.hudApplies++} render(value,settings,ping){globalThis.hudValue=value;globalThis.hudPing=ping} close(){globalThis.hudClosed=true;globalThis.hudOpened=undefined} }`);
+const gamesUrl = uri(`export class SteamGames { list(){globalThis.gameLists++;return globalThis.readGames()} mainAppId(){return 730} async installFolder(){globalThis.installFolderReads++;return globalThis.installFolder();} cancel(){} }`);
 const pingUrl = uri(`export class SteamPing {
   appId=0;
   start(appId){ if(this.appId===appId)return;this.stop();this.appId=appId;globalThis.pingCalls.start++; }
@@ -29,25 +29,32 @@ async function waitFor(predicate, message = 'Expected observable controller stat
 }
 const game = { appId: 730, name: 'Counter-Strike 2' };
 const info = { unPID: 456, nBrowserID: 42, appID: 730, gameID: '730', nScreenWidth: 1920, nScreenHeight: 1080, eBrowserType: 0 };
-function environment({ settings = {}, games = [], browsers = [], resolve = async () => ({ok:true,pid:123}), installFolder = async () => 'C:\\Steam\\game', start = async () => ({ ok: true }), read = async () => ({ status: 3, fps: 144 }), stop = async () => true, pingSample = { status: 'waiting' } } = {}) {
-  const calls = { discovery: 0, start: 0, read: 0, stop: 0, resolve: 0, unregister: 0, starts: [], ping: { start: 0, read: 0, stop: 0 } };
+function environment({ settings = {}, games = [], browsers = [], resolve = async () => ({ok:true,pid:123}), installFolder = async () => 'C:\\Steam\\game', start = async () => ({ ok: true }), read = async () => ({ status: 3, fps: 144 }), stop = async () => true, pingSample = { status: 'waiting' },
+  discover=async () => browsers,openHud=async () => {},missingNotifications=[],registrationErrors=[],
+  access=async () => ({state:'ready',tokenHasGroup:true,isGroupMember:true,elevated:false,userSid:'S-1-5-21-1-2-3-1001',error:0,autoAttempted:false,setupState:'idle'}),
+  automaticSetup=async () => ({state:'launched',error:0}),manualSetup=async () => ({state:'launched',error:0}),saveSettings=async () => true,notifyRestart } = {}) {
+  const calls = { discovery: 0, start: 0, read: 0, stop: 0, resolve: 0, unregister: 0, starts: [], saved:[],access:0,automaticSetup:0,manualSetup:0,automaticArgs:[],manualArgs:[],ping: { start: 0, read: 0, stop: 0 } };
   globalThis.window = { setTimeout, clearTimeout };
-  globalThis.runningGames = games; globalThis.gameLists = 0; globalThis.hudOpened = undefined;
+  globalThis.runningGames = games; globalThis.readGames=() => globalThis.runningGames;globalThis.gameLists = 0; globalThis.hudOpened = undefined;
   globalThis.installFolderReads = 0; globalThis.installFolder = installFolder; globalThis.hudApplies = 0; globalThis.hudPing = undefined; globalThis.hudValue = undefined;
+  globalThis.hudOpenCalls=0;globalThis.openHud=openHud;
   globalThis.pingCalls = calls.ping; globalThis.pingSample = pingSample;
-  const registration = () => ({ unregister() { calls.unregister++; } });
+  const registration = (type) => () => {if(registrationErrors.includes(type)) throw new Error(`${type} notifications are not ready`);return { unregister() { calls.unregister++; } };};
   globalThis.SteamClient = { Overlay: {
-    RegisterForOverlayActivated: registration,
-    GetOverlayBrowserInfo: async () => { calls.discovery++; return browsers; },
-  }, GameSessions: { RegisterForAppLifetimeNotifications: registration } };
+    ...(!missingNotifications.includes('overlay')?{RegisterForOverlayActivated:registration('overlay')}:{}),
+    GetOverlayBrowserInfo: async () => { calls.discovery++; return discover(); },
+  }, GameSessions: {...(!missingNotifications.includes('games')?{RegisterForAppLifetimeNotifications:registration('games')}:{})} };
   const bridge = {
-    get_settings: async () => settings, save_settings: async () => true,
+    get_settings: async () => settings, save_settings: async (encoded) => {calls.saved.push(JSON.parse(encoded));return saveSettings(encoded);},
     resolve_counter: async () => { calls.resolve++; return resolve(); },
     start_counter: async (...args) => { calls.start++; calls.starts.push(args); return start(); },
     read_counter: async () => { calls.read++; return read(); },
     stop_counter: async () => { calls.stop++; return stop(); },
+    get_access_status:async () => {calls.access++;return access();},
+    auto_request_access_setup:async (...args) => {calls.automaticSetup++;calls.automaticArgs.push(args);return automaticSetup();},
+    request_access_setup:async (...args) => {calls.manualSetup++;calls.manualArgs.push(args);return manualSetup();},
   };
-  return { controller: new CounterController(bridge), calls };
+  return { controller: new CounterController(bridge,notifyRestart), calls };
 }
 
 function manualClock() {
@@ -71,6 +78,7 @@ function manualClock() {
       timers.delete(next.id); now = next.at; next.callback(); await settle();
     },
     async until(predicate) {
+      await settle();
       for (let i = 0; i < 200 && !predicate(); i++) await this.next();
       assert.ok(predicate(), 'Expected the controller to reach the observable state');
     },
@@ -81,10 +89,204 @@ function manualClock() {
   };
 }
 test('disabled plugin never polls games or starts collection', async () => {
-  const { controller, calls } = environment();
+  const { controller, calls } = environment({settings:{enabled:false}});
   await controller.initialize(); const initialReads = globalThis.gameLists; await pause();
   assert.equal(globalThis.gameLists, initialReads); assert.equal(calls.discovery, 0); assert.equal(calls.start, 0);
   controller.dispose(); assert.equal(calls.unregister, 2);
+});
+
+const missingAccess = (patch={}) => ({state:'setupRequired',tokenHasGroup:false,isGroupMember:false,elevated:false,
+  userSid:'S-1-5-21-1-2-3-1001',error:0,autoAttempted:false,setupState:'idle',setupError:0,...patch});
+
+test('first enabled no-game setup is requested once, cancellation remains visible, and retry never repeats UAC', async () => {
+  let diagnosis=missingAccess();
+  const {controller,calls}=environment({settings:{enabled:true},access:async () => ({...diagnosis}),
+    automaticSetup:async () => {diagnosis=missingAccess({autoAttempted:true,setupState:'prompting'});return {state:'launched',error:0};}});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => calls.automaticSetup===1);
+    assert.equal(calls.start,0);assert.deepEqual(calls.automaticArgs,[[]],'The frontend must not supply a SID or script path');
+    diagnosis=missingAccess({autoAttempted:true,setupState:'cancelled',setupError:1223});
+    await clock.until(() => controller.getSnapshot().access?.setupState==='cancelled');
+    assert.equal(controller.getSnapshot().access.setupError,1223);
+    controller.retry();await clock.until(() => clock.now()>=15000);
+    assert.equal(calls.automaticSetup,1,'Polling and ordinary retry must preserve the single automatic attempt');
+    assert.equal(calls.manualSetup,0);
+  } finally {controller.dispose();await clock.restore();}
+});
+
+test('a previously attempted automatic setup survives a controller reload without another prompt', async () => {
+  const {controller,calls}=environment({settings:{enabled:true},access:async () => missingAccess({autoAttempted:true,setupState:'idle'})});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => calls.access>0);
+    await clock.until(() => clock.now()>=10000);
+    assert.equal(calls.automaticSetup,0);assert.equal(calls.manualSetup,0);assert.equal(calls.start,0);
+  } finally {controller.dispose();await clock.restore();}
+});
+
+test('automatic setup ignores ready, restart-required, unsupported, unknown and already attempted diagnostics', async () => {
+  for(const diagnosis of [
+    missingAccess({state:'ready',tokenHasGroup:true,isGroupMember:true}),
+    missingAccess({state:'restartRequired',isGroupMember:true}),
+    missingAccess({state:'unsupported'}),missingAccess({state:'unknown',error:5}),
+    missingAccess({autoAttempted:true}),
+  ]) {
+    const {controller,calls}=environment({settings:{enabled:true},access:async () => ({...diagnosis})});
+    const clock=manualClock();
+    try {
+      await controller.initialize();await clock.until(() => calls.access>0);
+      await clock.until(() => clock.now()>=6000);
+      assert.equal(calls.automaticSetup,0,diagnosis.state);assert.equal(calls.manualSetup,0);
+      assert.equal(calls.start,0);
+    } finally {controller.dispose();await clock.restore();}
+  }
+});
+
+test('disabled, hidden, ping-only and no-metric configurations never inspect or configure ETW access', async () => {
+  for(const settings of [{enabled:false},{enabled:true,hidden:true},
+    {enabled:true,showFps:false,pingEnabled:true},{enabled:true,showFps:false,pingEnabled:false}]) {
+    const {controller,calls}=environment({settings,games:[game],browsers:[info],access:async () => missingAccess(),pingSample:{status:'live',value:25}});
+    try {
+      await controller.initialize();await pause();
+      assert.equal(calls.access,0,JSON.stringify(settings));assert.equal(calls.automaticSetup,0);assert.equal(calls.manualSetup,0);
+      assert.equal(calls.start,0);
+      if(settings.pingEnabled)assert.equal(globalThis.hudPing,25);
+    } finally {controller.dispose();}
+  }
+});
+
+test('a running game requests automatic setup only after a confirmed ETW access failure, while ping keeps running', async () => {
+  let diagnosis=missingAccess();
+  const {controller,calls}=environment({settings:{enabled:true,pingEnabled:true},games:[game],browsers:[info],
+    access:async () => ({...diagnosis}),pingSample:{status:'live',value:24},
+    start:async () => {assert.equal(calls.automaticSetup,0,'A running game must reach native stage classification first');return {ok:false,error:5,stage:'etw'};},
+    automaticSetup:async () => {assert.equal(calls.start,1);diagnosis=missingAccess({autoAttempted:true,setupState:'prompting'});return {state:'launched',error:0};}});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => calls.automaticSetup===1&&globalThis.hudPing===24);
+    assert.equal(controller.getSnapshot().access?.applicable,true);assert.equal(calls.ping.stop,0);
+    await clock.until(() => clock.now()>=6000);
+    assert.equal(calls.automaticSetup,1);assert.equal(globalThis.hudPing,24);assert.deepEqual(calls.automaticArgs,[[]]);
+  } finally {controller.dispose();await clock.restore();}
+});
+
+test('protected-process and unclassified Windows 5 failures do not suggest or launch an ETW group change', async () => {
+  for(const [stage,key] of [['process','status.processDenied'],['unknown','status.startFailed'],[undefined,'status.startFailed']]) {
+    const {controller,calls}=environment({settings:{enabled:true,pingEnabled:true},games:[game],browsers:[info],
+      access:async () => missingAccess(),start:async () => ({ok:false,error:5,...(stage?{stage}:{})}),pingSample:{status:'live',value:20}});
+    const clock=manualClock();
+    try {
+      await controller.initialize();await clock.until(() => controller.getSnapshot().fps?.status==='error'&&globalThis.hudPing===20);
+      assert.equal(controller.getSnapshot().fps.messageKey,key,`${stage}`);
+      assert.equal(controller.getSnapshot().fps.messageArgs?.code,5,'Technical details preserve the original Windows error');
+      assert.notEqual(controller.getSnapshot().access?.applicable,true);
+      await clock.until(() => clock.now()>=6000);
+      assert.equal(calls.automaticSetup,0,`${stage}`);assert.equal(calls.manualSetup,0);assert.equal(calls.ping.stop,0);
+    } finally {controller.dispose();await clock.restore();}
+  }
+});
+
+test('a game starting during no-game diagnostics cancels preflight setup until its failure stage is known', async () => {
+  let completeAccess;const pending=new Promise((resolve) => {completeAccess=resolve;});
+  const games=[],browsers=[];
+  const {controller,calls}=environment({settings:{enabled:true},games,browsers,access:() => pending,
+    start:async () => ({ok:false,error:5,stage:'process'})});
+  const clock=manualClock();
+  try {
+    const initialized=controller.initialize();
+    await clock.until(() => calls.access===1);
+    games.push(game);browsers.push(info);completeAccess(missingAccess());await initialized;
+    await clock.until(() => controller.getSnapshot().fps?.messageKey==='status.processDenied');
+    assert.equal(calls.automaticSetup,0);assert.notEqual(controller.getSnapshot().access?.applicable,true);
+  } finally {completeAccess(missingAccess());controller.dispose();await clock.restore();}
+});
+
+test('an explicit setup retry after cancellation uses the manual RPC once and reports the required sign-in', async () => {
+  let diagnosis=missingAccess({autoAttempted:true,setupState:'cancelled',setupError:1223});
+  const {controller,calls}=environment({settings:{enabled:true},access:async () => ({...diagnosis}),
+    manualSetup:async () => {diagnosis=missingAccess({state:'restartRequired',isGroupMember:true,autoAttempted:true,setupState:'complete'});return {state:'launched',error:0};}});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => controller.getSnapshot().access?.setupState==='cancelled');
+    assert.equal(typeof controller.setupAccess,'function');
+    void controller.setupAccess();
+    await clock.until(() => controller.getSnapshot().access?.state==='restartRequired');
+    assert.equal(calls.manualSetup,1);assert.equal(calls.automaticSetup,0);assert.deepEqual(calls.manualArgs,[[]]);
+    assert.equal(controller.getSnapshot().access.isGroupMember,true);
+    assert.equal(controller.getSnapshot().access.tokenHasGroup,false,'Group membership does not grant the existing Steam token new rights');
+  } finally {controller.dispose();await clock.restore();}
+});
+
+test('a failed read-only permission diagnosis never launches setup and preserves a working ping', async () => {
+  const {controller,calls}=environment({settings:{enabled:true,pingEnabled:true},games:[game],browsers:[info],
+    access:async () => {throw new Error('diagnostic transport unavailable');},
+    start:async () => ({ok:false,error:5,stage:'etw'}),pingSample:{status:'live',value:18}});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => controller.getSnapshot().fps?.status==='error'&&globalThis.hudPing===18);
+    await clock.until(() => clock.now()>=6000);
+    assert.equal(calls.automaticSetup,0);assert.equal(calls.manualSetup,0);assert.equal(calls.ping.stop,0);
+    assert.equal(globalThis.hudPing,18);
+  } finally {controller.dispose();await clock.restore();}
+});
+
+test('a Windows prompt left open for twenty seconds still observes cancellation and completion', async () => {
+  for(const outcome of ['cancelled','complete']) {
+    let diagnosis=missingAccess();
+    const {controller,calls}=environment({settings:{enabled:true},access:async () => ({...diagnosis}),
+      automaticSetup:async () => {diagnosis=missingAccess({autoAttempted:true,setupState:'prompting'});return {state:'launched',error:0};}});
+    const clock=manualClock();
+    try {
+      await controller.initialize();await clock.until(() => calls.automaticSetup===1);
+      await clock.until(() => clock.now()>=20000);
+      assert.equal(controller.getSnapshot().access?.busy,true);
+      diagnosis=missingAccess({state:outcome==='complete'?'restartRequired':'setupRequired',isGroupMember:outcome==='complete',
+        autoAttempted:true,setupState:outcome,setupError:outcome==='cancelled'?1223:0});
+      await clock.until(() => controller.getSnapshot().access?.setupState===outcome);
+      assert.equal(controller.getSnapshot().access.busy,false);
+      assert.equal(calls.automaticSetup,1);assert.equal(calls.manualSetup,0);
+    } finally {controller.dispose();await clock.restore();}
+  }
+});
+
+test('disabling or hiding while a diagnostic is pending prevents automatic setup and late status publication', async () => {
+  for(const patch of [{enabled:false},{hidden:true}]) {
+    let completeAccess;const pending=new Promise((resolve) => {completeAccess=resolve;});
+    const {controller,calls}=environment({settings:{enabled:true},access:() => pending});
+    const clock=manualClock();
+    try {
+      await controller.initialize();await clock.until(() => calls.access===1);
+      controller.update(patch);completeAccess(missingAccess());await clock.next();
+      assert.equal(calls.automaticSetup,0);assert.equal(calls.manualSetup,0);assert.equal(controller.getSnapshot().phase,'disabled');
+      assert.notEqual(controller.getSnapshot().access?.busy,true);
+    } finally {completeAccess(missingAccess());controller.dispose();await clock.restore();}
+  }
+});
+
+test('a rejected automatic setup RPC consumes the local attempt and never repeats through retry or polling', async () => {
+  const {controller,calls}=environment({settings:{enabled:true},access:async () => missingAccess(),
+    automaticSetup:async () => {throw new Error('setup IPC disconnected');}});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => calls.automaticSetup===1&&!controller.getSnapshot().access?.busy);
+    controller.retry();await clock.until(() => clock.now()>=10000);
+    assert.equal(calls.automaticSetup,1);assert.equal(calls.manualSetup,0);
+  } finally {controller.dispose();await clock.restore();}
+});
+
+test('the restart notice is localized and sent once despite repeated permission checks and retries', async () => {
+  const notices=[];
+  const {controller,calls}=environment({settings:{enabled:true,language:'ru'},notifyRestart:(body) => notices.push(body),
+    access:async () => missingAccess({state:'restartRequired',isGroupMember:true,autoAttempted:true,setupState:'complete'})});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => notices.length===1);
+    assert.match(notices[0],/[А-Яа-яЁё]/);assert.doesNotMatch(notices[0],/S-1-5-|559|ETW|1223/);
+    controller.retry();await clock.until(() => calls.access>=2);
+    assert.equal(notices.length,1);assert.equal(calls.automaticSetup,0);assert.equal(calls.manualSetup,0);
+    assert.equal('userSid' in controller.getSnapshot().access,false,'Settings state does not expose the Windows account identifier');
+  } finally {controller.dispose();await clock.restore();}
 });
 test('waiting for a game does not start ETW', async () => {
   const { controller, calls } = environment({ settings: { enabled: true } });
@@ -93,6 +295,73 @@ test('waiting for a game does not start ETW', async () => {
   assert.equal(calls.start, 0); assert.equal(calls.resolve, 0);
   assert.doesNotMatch(controller.getSnapshot().message, /Shift/);
   controller.dispose();
+});
+
+test('a fresh installation persists its enabled default before asking the backend to resolve a running game', async () => {
+  const {controller,calls}=environment({games:[game],browsers:[info],read:async () => ({status:2,fps:144}),
+    start:async () => {assert.equal(calls.saved[0]?.enabled,true,'Backend settings must agree with the fresh enabled UI');return {ok:true};}});
+  try {
+    await controller.initialize();await waitFor(() => globalThis.hudValue===144);
+    assert.equal(controller.getSnapshot().settings.enabled,true);
+    assert.equal(calls.saved.length,1);assert.equal(calls.saved[0].enabled,true);
+    assert.equal(calls.start,1);
+  } finally {controller.dispose();}
+});
+
+test('an explicitly disabled installation is preserved without automatic setup or a config rewrite', async () => {
+  const {controller,calls}=environment({settings:{enabled:false},games:[game],browsers:[info],
+    access:async () => ({state:'setupRequired',tokenHasGroup:false,isGroupMember:false,userSid:'S-1-5-21-1-2-3-1001',autoAttempted:false,setupState:'idle'})});
+  try {
+    await controller.initialize();await pause();
+    assert.equal(controller.getSnapshot().settings.enabled,false);assert.equal(controller.getSnapshot().phase,'disabled');
+    assert.equal(calls.saved.length,0);assert.equal(calls.automaticSetup,0);assert.equal(calls.manualSetup,0);assert.equal(calls.start,0);
+  } finally {controller.dispose();}
+});
+
+test('automatic game appearance works without optional Steam notifications or Shift+Tab', async () => {
+  for(const options of [{missingNotifications:['overlay','games']},{registrationErrors:['overlay','games']},
+    {missingNotifications:['games'],registrationErrors:['overlay']}]) {
+    const games=[],browsers=[];
+    const {controller,calls}=environment({settings:{enabled:true},games,browsers,read:async () => ({status:2,fps:144}),...options});
+    const clock=manualClock();
+    try {
+      await controller.initialize();await clock.next();
+      assert.equal(calls.start,0);
+      games.push(game);browsers.push(info);
+      await clock.until(() => globalThis.hudValue===144);
+      assert.equal(controller.getSnapshot().phase,'live');assert.equal(globalThis.hudOpened.appID,730);
+      assert.equal(calls.start,1);assert.ok(calls.discovery>0);
+    } finally {controller.dispose();await clock.restore();}
+  }
+});
+
+test('temporary overlay discovery failures recover automatically while the game keeps running', async () => {
+  const responses=[new Error('Overlay IPC is warming up'),undefined,null,{},[],[info]];
+  const {controller,calls}=environment({settings:{enabled:true,pingEnabled:true},games:[game],
+    discover:async () => {const response=responses.length?responses.shift():[info];if(response instanceof Error)throw response;return response;},
+    read:async () => ({status:2,fps:120}),pingSample:{status:'live',value:25}});
+  const clock=manualClock();
+  try {
+    await controller.initialize();await clock.until(() => globalThis.hudValue===120&&globalThis.hudPing===25);
+    assert.ok(calls.discovery>=6);assert.equal(controller.getSnapshot().phase,'live');
+    assert.equal(calls.start,1,'Temporary overlay IPC failures must not tear down a working FPS collector');
+    assert.equal(calls.automaticSetup,0);
+  } finally {controller.dispose();await clock.restore();}
+});
+
+test('temporary Steam popup bridge failures recover automatically without restarting FPS or ping', async () => {
+  for(const key of ['status.pinUnavailable','status.windowClosed','status.windowFailed']) {
+    let attempts=0;
+    const {controller,calls}=environment({settings:{enabled:true,pingEnabled:true},games:[game],browsers:[info],
+      openHud:async () => {if(attempts++===0)throw Object.assign(new Error('Steam popup is not ready'),{messageKey:key});},
+      read:async () => ({status:2,fps:144}),pingSample:{status:'live',value:30}});
+    const clock=manualClock();
+    try {
+      await controller.initialize();await clock.until(() => globalThis.hudValue===144&&globalThis.hudPing===30);
+      assert.equal(globalThis.hudOpenCalls,2);assert.equal(controller.getSnapshot().phase,'live');
+      assert.equal(calls.start,1);assert.equal(calls.ping.start,1);assert.equal(calls.ping.stop,0);
+    } finally {controller.dispose();await clock.restore();}
+  }
 });
 test('game and overlay PIDs can differ; AppID binds the correct surface without activation', async () => {
   const { controller, calls } = environment({ settings: { enabled: true }, games: [game], browsers: [info] });
@@ -108,9 +377,9 @@ test('another game overlay is not used for the current Steam AppID', async () =>
   controller.dispose();
 });
 test('permission error is reported even before any overlay browser exists', async () => {
-  const { controller, calls } = environment({ settings: { enabled: true }, games: [game], start: async () => ({ ok: false, error: 5 }) });
+  const { controller, calls } = environment({ settings: { enabled: true }, games: [game], start: async () => ({ ok: false, error: 5, stage:'etw' }) });
   await controller.initialize(); await pause();
-  assert.equal(controller.getSnapshot().phase, 'error'); assert.match(controller.getSnapshot().message, /Performance Log Users/);
+  assert.equal(controller.getSnapshot().phase, 'error'); assert.equal(controller.getSnapshot().fps?.messageKey,'status.permissionDenied');
   assert.equal(controller.getSnapshot().game.appId, 730);
   await pause(); assert.equal(calls.start, 1); assert.ok(calls.discovery > 0);
   controller.dispose();
@@ -176,7 +445,7 @@ test('FPS folder, resolver, startup and read failures leave the ping HUD running
     {installFolder:async () => {throw new Error('folder unavailable');}, key:'status.unexpected'},
     {resolve:async () => ({ok:false,reason:'nativeLoadFailed',detail:'Windows 126'}), key:'status.nativeLoadFailed'},
     {resolve:async () => {throw new Error('resolver transport failed');}, key:'status.unexpected'},
-    {start:async () => ({ok:false,error:5}), key:'status.permissionDenied'},
+    {start:async () => ({ok:false,error:5,stage:'etw'}), key:'status.permissionDenied'},
     {start:async () => {throw new Error('start transport failed');}, key:'status.unexpected'},
     {read:async () => {throw new Error('read transport failed');}, key:'status.unexpected'},
     {read:async () => ({status:4,error:87}), key:'status.stopped'},
@@ -268,7 +537,7 @@ test('FPS permission errors retry with backoff and recover without restarting pi
   let permitted = false;
   const {controller,calls} = environment({
     settings:{enabled:true,pingEnabled:true},games:[game],browsers:[info],
-    start:async () => permitted ? {ok:true} : {ok:false,error:5},
+    start:async () => permitted ? {ok:true} : {ok:false,error:5,stage:'etw'},
     read:async () => ({status:2,fps:120}),pingSample:{status:'live',value:22},
   });
   const clock = manualClock();
@@ -289,7 +558,7 @@ test('manual retry recovers an FPS failure and keeps both counters available', a
   let permitted = false;
   const {controller,calls} = environment({
     settings:{enabled:true,pingEnabled:true},games:[game],browsers:[info],
-    start:async () => permitted ? {ok:true} : {ok:false,error:5},
+    start:async () => permitted ? {ok:true} : {ok:false,error:5,stage:'etw'},
     read:async () => ({status:2,fps:165}),pingSample:{status:'live',value:18},
   });
   try {
@@ -494,6 +763,21 @@ test('disabling or hiding the overlay releases ping and stops reading it', async
       assert.equal(calls.start, 0);
     } finally { controller.dispose(); }
     assert.equal(calls.ping.stop, 1, 'disposing after disable must not release ping twice');
+  }
+});
+
+test('disabling or hiding releases active sources even if Steam game discovery is temporarily unavailable', async () => {
+  for(const patch of [{enabled:false},{hidden:true}]) {
+    const {controller,calls}=environment({settings:{enabled:true,pingEnabled:true},games:[game],browsers:[info],
+      read:async () => ({status:2,fps:144}),pingSample:{status:'live',value:25}});
+    try {
+      await controller.initialize();await waitFor(() => globalThis.hudValue===144&&globalThis.hudPing===25);
+      globalThis.readGames=() => {throw new Error('Steam app store is restarting');};
+      assert.doesNotThrow(() => controller.update(patch));await pause();
+      assert.equal(controller.getSnapshot().phase,'disabled');assert.equal(globalThis.hudOpened,undefined);
+      assert.equal(calls.ping.stop,1);assert.equal(calls.automaticSetup,0);assert.equal(calls.manualSetup,0);
+      assert.equal(controller.getSnapshot().fps.status,'disabled');assert.equal(controller.getSnapshot().ping.status,'disabled');
+    } finally {controller.dispose();}
   }
 });
 

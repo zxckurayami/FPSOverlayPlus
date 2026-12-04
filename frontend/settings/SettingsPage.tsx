@@ -70,6 +70,14 @@ export function SettingsPage({ controller }: { controller: SettingsController })
   const statusHeading: TranslationKey = state.phase === 'live' ? 'general.live' : state.phase === 'error' ? 'general.error' : state.phase === 'preview' ? 'general.preview' : 'general.status';
   const statusMessage = state.messageKey ? t(state.messageKey, state.messageArgs) : state.message;
   const pingStatus = state.ping?.status ?? (s.pingEnabled ? 'waiting' : 'disabled');
+  const access = s.enabled && !s.hidden && s.showFps && state.access?.applicable ? state.access : undefined;
+  const setupAvailable = access?.state === 'setupRequired' && !!controller.setupAccess;
+  const restartRequired = access?.state === 'restartRequired';
+  const diagnosticArgs = state.fps?.status === 'error' && state.fps.messageArgs ? state.fps.messageArgs : state.messageArgs;
+  const diagnosticCode = access?.setupError || diagnosticArgs?.code || access?.error;
+  const diagnosticStage = diagnosticArgs?.stage;
+  const diagnosticDetail = typeof diagnosticArgs?.detail === 'string' ? diagnosticArgs.detail.trim() : '';
+  const hasDetails = !!diagnosticCode || !!diagnosticStage || !!diagnosticDetail;
 
   return <div className="fps-shell" ref={shell} lang={s.language}><div className="fps-settings">
     <style>{css}</style>
@@ -100,7 +108,13 @@ export function SettingsPage({ controller }: { controller: SettingsController })
                 {s.showFps && <div><dt>FPS</dt><dd>{t(`fps.status.${state.fps.status}`)}</dd></div>}
                 {s.pingEnabled && <div><dt>{t('ping.label')}</dt><dd>{t(`ping.status.${pingStatus}`)}{pingStatus === 'live' && state.ping?.value !== undefined ? ` · ${Math.round(state.ping.value)} ${t('common.ms')}` : ''}</dd></div>}
               </dl>}
-              {state.phase === 'error' && <button onClick={controller.retry}>{t('general.retry')}</button>}</div></div>
+              {setupAvailable && <button disabled={access.busy} onClick={controller.setupAccess}>{t(access.busy ? 'access.settingUp' : 'access.setup')}</button>}
+              {state.phase === 'error' && !setupAvailable && !restartRequired && !access?.busy && <button onClick={controller.retry}>{t('general.retry')}</button>}
+              {hasDetails && <details className="fps-runtime-details"><summary>{t('access.details')}</summary><dl>
+                {!!diagnosticCode && <div><dt>{t('access.code')}</dt><dd>{diagnosticCode}</dd></div>}
+                {!!diagnosticStage && <div><dt>{t('access.stage')}</dt><dd>{t(diagnosticStage === 'process' ? 'access.stage.process' : diagnosticStage === 'etw' ? 'access.stage.etw' : 'access.stage.unknown')}</dd></div>}
+                {!!diagnosticDetail && <div><dt>{t('access.detail')}</dt><dd>{diagnosticDetail}</dd></div>}
+              </dl></details>}</div></div>
           </>}
           {section === 'appearance' && <>
             <Group title={t('appearance.text')}>
@@ -154,7 +168,7 @@ export function SettingsPage({ controller }: { controller: SettingsController })
               const apply = () => set(Object.fromEntries(Object.entries(preset.settings).filter(([key]) => appearanceKeys.includes(key as keyof Settings))) as Partial<Settings>);
               return <button key={preset.name} onClick={apply}><span className="fps-preset-sample" style={appearance({ ...defaults, ...preset.settings }) as CSSProperties}>144{preset.settings.showUnit ? ' FPS' : ''}</span><strong>{t(name)}</strong><small>{t(description)}</small></button>;
             })}</div>
-            <button className="fps-reset" onClick={() => set({ ...defaults, language: s.language })}>{t('presets.reset')}</button><p className="fps-hint">{t('presets.resetHint')}</p>
+            <button className="fps-reset" onClick={() => set({ ...defaults, enabled: false, language: s.language })}>{t('presets.reset')}</button><p className="fps-hint">{t('presets.resetHint')}</p>
           </>}
           {section === 'language' && <Group title={t('language.title')}>
             <div className="fps-languages">{languages.map((language: Language) => <button key={language} lang={language} aria-pressed={s.language === language} className={s.language === language ? 'selected' : ''} onClick={() => set({ language })}><span>{language === 'en' ? t('language.english') : t('language.russian')}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" /></svg></button>)}</div>

@@ -23,7 +23,7 @@ metricPage.on('request', (request) => {
 
 // Supply controller snapshots only by intercepting the development preview's
 // entry module. Production files expose no test globals, routes or QA methods.
-async function showMetricState(language, fpsStatus, settings = {}) {
+async function showMetricState(language, fpsStatus, settings = {}, snapshotPatch = {}) {
   const unavailable = fpsStatus === 'error';
   const initial = {
     settings: { language, enabled: true, showFps: true, pingEnabled: true, ...settings },
@@ -32,6 +32,7 @@ async function showMetricState(language, fpsStatus, settings = {}) {
     fps: { status: fpsStatus, ...(unavailable ? { messageKey: 'status.permissionDenied' } : fpsStatus === 'live' ? { value: 144 } : {}) },
     ping: { status: 'live', value: 35.4 }, saving: false,
     game: { appId: 730, name: 'Counter-Strike 2', pid: 1234 },
+    ...snapshotPatch,
   };
   await metricPage.unroute('**/preview/main.tsx*');
   await metricPage.route('**/preview/main.tsx*', (route) => route.fulfill({ contentType: 'application/javascript', body: `
@@ -52,11 +53,78 @@ async function showMetricState(language, fpsStatus, settings = {}) {
         for (const listener of listeners) listener();
       },
       retry() {},
+      setupAccess() {
+        snapshot = { ...snapshot, access: { ...snapshot.access, busy: true, setupState: 'prompting' }, messageKey: 'status.permissionSetupRunning' };
+        for (const listener of listeners) listener();
+      },
     };
     ReactDOMClient.createRoot(document.getElementById('root')).render(React.createElement(SettingsPage, { controller }));
   ` }));
   await metricPage.goto('http://127.0.0.1:4173/preview/');
   await metricPage.locator('.fps-metric-status').waitFor();
+}
+
+async function verifyPermissionStatus(language, scenario) {
+  const native = { state:'setupRequired', tokenHasGroup:false, isGroupMember:false, elevated:false,
+    error:0, setupError:0, autoAttempted:true, setupState:'idle', busy:false, applicable:true };
+  const cases = {
+    required: {key:'status.permissionSetupRequired', access:native, button:true},
+    prompting: {key:'status.permissionSetupRunning', access:{...native,busy:true,setupState:'prompting'}, button:true, disabled:true},
+    cancelled: {key:'status.permissionSetupCancelled', access:{...native,setupState:'cancelled',setupError:1223}, button:true},
+    failed: {key:'status.permissionSetupFailed', access:{...native,setupState:'failed',setupError:5}, button:true},
+    restart: {key:'status.permissionRestartRequired', access:{...native,state:'restartRequired',isGroupMember:true,setupState:'complete'}},
+    ready: {key:'status.permissionDenied', access:{...native,state:'ready',isGroupMember:true,tokenHasGroup:true}},
+    unknown: {key:'status.permissionCheckFailed', access:{...native,state:'unknown'}},
+    process: {key:'status.processDenied', access:{...native,applicable:false}, stage:'process'},
+    loader: {key:'status.nativeLoadFailed', detail:'LoadLibraryW failed: Windows 126. Component path: C:\\FPS Overlay+\\native\\fps_overlay.dll'},
+  };
+  const fixture = cases[scenario];
+  const args = {code:5,stage:fixture.stage ?? 'etw',...(fixture.detail ? {detail:fixture.detail} : {})};
+  await showMetricState(language, 'error', {}, {messageKey:fixture.key,messageArgs:args,
+    fps:{status:'error',messageKey:fixture.key,messageArgs:args},access:fixture.access});
+  const panel = metricPage.locator('.fps-controls > .fps-runtime');
+  const primary = await panel.locator('p').innerText();
+  assert.doesNotMatch(primary, /\b(?:code|код|Windows 5|ETW|Performance Log Users|S-1-5-21|LoadLibraryW)\b/i,
+    `${language} ${scenario}: technical diagnostics belong in collapsed details`);
+  assert.equal(await panel.locator('.fps-metric-status > div').nth(1).locator('dd').innerText(), language === 'ru' ? 'Задержка из игры доступна · 35 мс' : 'Game latency is available · 35 ms');
+  const setup = panel.getByRole('button', {name:language === 'ru' ? (fixture.disabled ? 'Настройка…' : 'Настроить доступ') : (fixture.disabled ? 'Setting up…' : 'Set up access'),exact:true});
+  assert.equal(await setup.count(), fixture.button ? 1 : 0, `${language} ${scenario}: setup action is specific to missing access`);
+  if (fixture.button) assert.equal(await setup.isEnabled(), !fixture.disabled);
+  if (scenario === 'restart') {
+    assert.equal(primary, language === 'ru' ? 'Перезагрузите устройство перед использованием счётчика FPS.' : 'Restart your device before using the FPS counter.');
+    assert.equal(await panel.getByRole('button').count(), 0, 'A known old Windows token needs a restart, not another setup prompt');
+  } else if (scenario === 'process') assert.doesNotMatch(primary, /перезагруз|restart your device|настроить доступ|set up access/i);
+  const details = panel.locator('details');
+  assert.equal(await details.getAttribute('open'), null);
+  assert.equal(await details.locator('dd').first().isVisible(), false, 'Technical fields start collapsed');
+  if (['restart','required'].includes(scenario)) {
+    await metricPage.setViewportSize({width:310,height:860});
+    await metricPage.screenshot({path:path.join(artifacts,`access-${scenario}-${language}-310-collapsed.png`),fullPage:true});
+  }
+  await details.locator('summary').focus();
+  await metricPage.keyboard.press('Enter');
+  assert.equal(await details.getAttribute('open'), '');
+  assert.equal(await details.locator('dd').first().innerText(), fixture.access?.setupError ? String(fixture.access.setupError) : '5');
+  if (fixture.detail) assert.equal(await details.locator('dd').last().innerText(), fixture.detail);
+  for (const width of [310,375,768,1180]) {
+    await metricPage.setViewportSize({width,height:860});
+    const layout = await panel.evaluate((element) => {
+      const bounds=element.getBoundingClientRect();
+      return {overflow:document.documentElement.scrollWidth > innerWidth,
+        clipped:[...element.querySelectorAll('p,button,summary,dt,dd')].some((child) => {
+          const r=child.getBoundingClientRect();
+          return child.scrollWidth > child.clientWidth+1 || r.left < bounds.left || r.right > bounds.right+.5;
+        })};
+    });
+    assert.equal(layout.overflow,false,`${language} ${scenario} ${width}px has no page overflow`);
+    assert.equal(layout.clipped,false,`${language} ${scenario} ${width}px instructions, actions and expanded details stay readable`);
+    if (width === 310 && ['restart','required','process','loader'].includes(scenario)) await metricPage.screenshot({path:path.join(artifacts,`access-${scenario}-${language}-310.png`),fullPage:true});
+  }
+  if (fixture.button && !fixture.disabled) {
+    await setup.click();
+    assert.equal(await panel.getByRole('button',{name:language === 'ru' ? 'Настройка…' : 'Setting up…',exact:true}).isDisabled(),true);
+    assert.equal(await panel.locator('p').innerText(),language === 'ru' ? 'Настраиваем доступ к FPS… Подтвердите запрос Windows.' : 'Setting up FPS access… Confirm the Windows prompt.');
+  }
 }
 
 async function verifySettingsMotion(language, reducedMotion) {
@@ -231,7 +299,7 @@ try {
       'A failed or waiting FPS metric must leave live ping clearly visible');
     const runtime = metricPage.locator('.fps-controls > .fps-runtime');
     if (fpsStatus === 'error') {
-      assert.ok((await runtime.locator('p').innerText()).startsWith(language === 'ru' ? 'Windows не разрешает' : 'Windows does not allow'));
+      assert.ok((await runtime.locator('p').innerText()).startsWith(language === 'ru' ? 'Windows заблокировала' : 'Windows blocked'));
       assert.equal(await metricPage.getByRole('button', { name: language === 'ru' ? 'Повторить проверку' : 'Retry', exact: true }).isEnabled(), true);
     } else assert.equal(await runtime.getByRole('button').count(), 0);
     for (const width of [310, 375, 768, 1180]) {
@@ -262,6 +330,7 @@ try {
     assert.equal(await metricPage.locator('.fps-controls > .fps-runtime p').innerText(), expectedPing,
       'The dedicated ping tab must also retain the live value after an FPS failure');
   }
+  for (const language of ['en','ru']) for (const scenario of ['required','prompting','cancelled','failed','restart','ready','unknown','process','loader']) await verifyPermissionStatus(language,scenario);
   for (const language of ['en', 'ru']) for (const reducedMotion of ['no-preference', 'reduce']) await verifySettingsMotion(language, reducedMotion);
   for (const language of ['en', 'ru']) for (const pingLayout of ['above', 'below', 'inline']) for (const reducedMotion of ['no-preference', 'reduce']) await verifyPreviewLabelParts(language, pingLayout, reducedMotion);
   assert.deepEqual(errors, []);
@@ -269,4 +338,5 @@ try {
   console.log('Metric status UI verified: independent FPS error/waiting/live with live ping in both languages at 310/375/768/1180px, localized error and retry action, no clipped status cells, no external requests or page errors.');
   console.log('Settings motion verified: immediate keyboard/control feedback, fixed switch layout, opacity-only placed dropdowns with stable geometry at 310/375px in both languages, immediate Escape dismissal, reduced motion including pseudo-elements.');
   console.log('Preview label motion verified: FPS unit and ping prefix/unit collapse and fade in 140 ms, preserved baseline/background/numeric nodes, all layouts and both languages, rapid reversals, gap-free hidden states, reduced motion.');
+  console.log('Access status UI verified: nine permission/loader scenarios in both languages at 310/375/768/1180px, explicit fallback click, pending action disabled, restart-only instruction, independent ping, keyboard-accessible collapsed technical details.');
 } finally { await browser.close(); }

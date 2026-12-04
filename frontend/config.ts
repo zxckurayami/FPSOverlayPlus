@@ -42,7 +42,7 @@ export interface Settings {
 }
 
 export const defaults: Readonly<Settings> = {
-  language: 'en', enabled: false, showFps: true, hidden: false, updateMs: 100,
+  language: 'en', enabled: true, showFps: true, hidden: false, updateMs: 100,
   color: '#ffffff', fontSize: 22, fontFamily: 'Consolas', fontWeight: 600,
   opacity: 1, letterSpacing: 0, backgroundEnabled: false,
   backgroundColor: '#000000', backgroundOpacity: 0.55, radius: 5,
